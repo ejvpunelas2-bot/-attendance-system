@@ -557,8 +557,7 @@ def teacher_roster():
 # ==========================================
 
 def get_schedule_scan_url(schedule_id):
-    path = url_for("scan_schedule", schedule_id=schedule_id)
-    return f"http://172.20.10.4:5000{path}"
+    return url_for("scan_schedule", schedule_id=schedule_id, _external=True)
 
 
 @app.route("/schedule/<int:schedule_id>/qr")
