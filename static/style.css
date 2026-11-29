@@ -373,3 +373,40 @@ tbody tr:last-child td { border-bottom: 0; }
     .topbar nav { gap: 15px; flex-wrap: wrap; justify-content: center; }
     .stat-grid, .two-column, .auth-layout { grid-template-columns: 1fr; }
 }
+/* ==========================================
+   MOBILE RESPONSIVE FIXES (Phones Only)
+   ========================================== */
+@media (max-width: 768px) {
+    /* Prevent horizontal page blowout */
+    html, body {
+        max-width: 100%;
+        overflow-x: hidden;
+    }
+
+    /* Scale down oversized images/logos so they fit mobile screens */
+    img {
+        max-width: 100%;
+        height: auto;
+    }
+
+    /* Make wide tables scroll side-to-side instead of breaking layout */
+    table {
+        display: block;
+        width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        white-space: nowrap;
+    }
+
+    /* Stack side-by-side elements vertically on small screens */
+    .flex-container, .row, nav {
+        flex-direction: column !important;
+    }
+
+    /* Keep input fields and buttons finger-friendly and within bounds */
+    input, select, textarea, button, .btn {
+        max-width: 100%;
+        font-size: 16px; /* Stops iOS from auto-zooming weirdly */
+        box-sizing: border-box;
+    }
+}
