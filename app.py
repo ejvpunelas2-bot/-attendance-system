@@ -172,6 +172,22 @@ with app.app_context():
 
 
 # ==========================================
+# PASSWORD VALIDATION HELPER
+# ==========================================
+
+def validate_password(password):
+    if len(password) < 8:
+        return "Password must be at least 8 characters long."
+    if not any(c.isupper() for c in password):
+        return "Password must include at least one uppercase letter (capital)."
+    if not any(c.islower() for c in password):
+        return "Password must include at least one lowercase letter (small)."
+    if not any(not c.isalnum() for c in password):
+        return "Password must include at least one special character (e.g., !, @, #, $)."
+    return None
+
+
+# ==========================================
 # GPS DISTANCE HELPER
 # ==========================================
 
@@ -276,11 +292,13 @@ def register():
             for s in range(1, 4)
         }
 
+        pwd_error = validate_password(password)
+
         message = ""
         if not username or not password:
             message = "Username and password are required."
-        elif len(password) < 8:
-            message = "Password must be at least 8 characters."
+        elif pwd_error:
+            message = pwd_error
         elif role not in ("student", "teacher"):
             message = "Invalid account type."
         elif role == "teacher" and code != TEACHER_CODE:
@@ -369,11 +387,13 @@ def settings():
         new_password = request.form.get("new_password", "")
         confirm_password = request.form.get("confirm_password", "")
         
+        pwd_error = validate_password(new_password)
+
         message = ""
         if not check_password_hash(user.password, current_password):
             message = "Incorrect current password."
-        elif len(new_password) < 8:
-            message = "New password must be at least 8 characters."
+        elif pwd_error:
+            message = pwd_error
         elif new_password != confirm_password:
             message = "New passwords do not match."
             
