@@ -1,0 +1,74 @@
+
+{% extends "base.html" %}
+
+{% block title %}GPS Test | Polytechnic University of the Philippines{% endblock %}
+
+{% block content %}
+<section class="content-card gps-test">
+    <div class="eyebrow">DEVICE CHECK</div>
+
+    <h1>GPS location test</h1>
+
+    <p>
+        Check whether your browser can read your current location.
+        This page displays coordinates only and does not create
+        attendance records.
+    </p>
+
+    <button
+        class="button primary"
+        onclick="testGPS()"
+        id="gps-button"
+    >
+        Test my GPS
+    </button>
+
+    <div class="gps-result" id="gps-result" aria-live="polite">
+        Waiting for GPS test…
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    function testGPS() {
+        const out = document.getElementById('gps-result');
+        const b = document.getElementById('gps-button');
+
+        if (!navigator.geolocation) {
+            out.textContent =
+                'This browser does not support geolocation.';
+            return;
+        }
+
+        b.disabled = true;
+        out.textContent = 'Requesting location…';
+
+        navigator.geolocation.getCurrentPosition(
+            p => {
+                out.textContent =
+                    'Latitude: ' + p.coords.latitude +
+                    ' | Longitude: ' + p.coords.longitude +
+                    ' | Accuracy: ' +
+                    Math.round(p.coords.accuracy) + ' m';
+
+                b.disabled = false;
+            },
+
+            e => {
+                out.textContent =
+                    'Unable to get location. Check browser permission ' +
+                    'and device location settings.';
+
+                b.disabled = false;
+            },
+
+            {
+                enableHighAccuracy: true,
+                timeout: 20000,
+                maximumAge: 0
+            }
+        );
+    }
+</script>
+{% endblock %}

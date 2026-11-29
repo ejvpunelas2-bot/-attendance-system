@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+
+{% block title %}Student Roster | Campus Classroom{% endblock %}
+
+{% block content %}
+<div class="dashboard-heading">
+    <div>
+        <div class="eyebrow">TEACHER SPACE</div>
+        <h1>Section Student Rosters</h1>
+        <p>Manage student statuses (Active, Dropped, or LOA) per section.</p>
+    </div>
+</div>
+
+<section class="content-card">
+    <form method="GET" action="{{ url_for('teacher_roster') }}" class="filter-form">
+        <label>
+            Select section
+            <select name="section" onchange="this.form.submit()">
+                {% for sec in valid_sections %}
+                    <option value="{{ sec }}" {% if selected_section == sec %}selected{% endif %}>
+                        {{ sec }}
+                    </option>
+                {% endfor %}
+            </select>
+        </label>
+    </form>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Student Username</th>
+                    <th>Section</th>
+                    <th>Current Status</th>
+                    <th>Change Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for enr in enrollments %}
+                <tr>
+                    <td><b>{{ enr.student.username }}</b></td>
+                    <td>{{ enr.section }}</td>
+                    <td>
+                        <span class="status-badge {% if enr.status == 'Active' %}present{% elif enr.status == 'Dropped' %}absent{% else %}late{% endif %}">
+                            {{ enr.status }}
+                        </span>
+                    </td>
+                    <td>
+                        <form method="POST" action="{{ url_for('teacher_roster', section=selected_section) }}" style="display: flex; gap: 8px; align-items: center;">
+                            <input type="hidden" name="enrollment_id" value="{{ enr.id }}">
+                            <select name="status" style="padding: 6px 10px; font-size: 11px;">
+                                <option value="Active" {% if enr.status == 'Active' %}selected{% endif %}>Active</option>
+                                <option value="Dropped" {% if enr.status == 'Dropped' %}selected{% endif %}>Dropped</option>
+                                <option value="LOA" {% if enr.status == 'LOA' %}selected{% endif %}>LOA (Leave)</option>
+                            </select>
+                            <button class="button small primary" type="submit">Update</button>
+                        </form>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="4" class="empty-cell">
+                        No students registered under section <b>{{ selected_section }}</b> yet.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

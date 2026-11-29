@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+
+{% block title %}Class Attendance{% endblock %}
+
+{% block content %}
+<section class="content-card">
+    <h1>Class Attendance</h1>
+    <h2>{{ schedule.subject }}</h2>
+    <p>Hello, {{ student.username }}.</p>
+    <p><strong>Section:</strong> {{ schedule.section }}</p>
+    <p><strong>Room:</strong> {{ schedule.room or 'Room not set' }}</p>
+    <p><strong>Day:</strong> {{ ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][schedule.day_of_week] }}</p>
+    <p><strong>Time:</strong> {{ schedule.start_time.strftime('%I:%M %p') }} - {{ schedule.end_time.strftime('%I:%M %p') }}</p>
+
+    {% if record and record.check_out_time %}
+        <p>You've already checked out of this class.</p>
+    {% elif record and record.check_in_time %}
+        <p>Check-in status: <strong>{{ record.status }}</strong></p>
+        {% if can_check_out %}
+            <button class="button primary" type="button" onclick="performAction('{{ url_for('check_out', schedule_id=schedule.id) }}', this, false)">Check out</button>
+        {% endif %}
+    {% elif can_check_in %}
+        <p>Scan complete. GPS verification is required to verify you are on school grounds.</p>
+        <button class="button primary" type="button" onclick="performAction('{{ url_for('check_in', schedule_id=schedule.id) }}', this, true)">Check in with GPS</button>
+    {% elif not is_today %}
+        <p>This class is not scheduled for today.</p>
+    {% else %}
+        <p>Check-in is not available right now. It opens 10 minutes before class and closes when class ends.</p>
+    {% endif %}
+
+    <p><a class="text-link" href="{{ url_for('student_dashboard') }}">Back to student dashboard</a></p>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function performAction(url, button, requireGPS) {
+    button.disabled = true;
+    button.textContent = 'Processing...';
+
+    let payload = {};
+
+    if (requireGPS) {
+        if (!navigator.geolocation) {
+            alert('Your browser does not support GPS location.');
+            button.disabled = false;
+            button.textContent = 'Check in with GPS';
+            return;
+        }
+
+        button.textContent = 'Getting GPS location...';
+
+        try {
+            const pos = await new Promise((resolve, reject) => {
+                navigator.geolocation.getCurrentPosition(resolve, reject, {
+                    enableHighAccuracy: true,
+                    timeout: 15000,
+                    maximumAge: 0
+                });
+            });
+
+            payload = {
+                latitude: pos.coords.latitude,
+                longitude: pos.coords.longitude
+            };
+        } catch (error) {
+            alert('Could not get GPS location. Allow location access and try again.');
+            button.disabled = false;
+            button.textContent = 'Check in with GPS';
+            return;
+        }
+    }
+
+    button.textContent = 'Verifying check-in...';
+
+    try {
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload)
+        });
+        const data = await response.json();
+        alert(data.message || 'Request complete.');
+        if (data.ok) {
+            location.reload();
+        } else {
+            button.disabled = false;
+            button.textContent = requireGPS ? 'Check in with GPS' : 'Check out';
+        }
+    } catch (error) {
+        alert('Could not contact the server. Please try again.');
+        button.disabled = false;
+        button.textContent = requireGPS ? 'Check in with GPS' : 'Check out';
+    }
+}
+</script>
+{% endblock %}

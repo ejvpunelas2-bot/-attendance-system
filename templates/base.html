@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <title>{% block title %}PUP Campus Classroom{% endblock %}</title>
+
+    <link
+        rel="stylesheet"
+        href="{{ url_for('static', filename='style.css') }}"
+    >
+
+    {% block head %}{% endblock %}
+</head>
+
+<body>
+    <header class="topbar">
+        <a class="brand" href="{{ url_for('home') }}">
+            <img src="{{ url_for('static', filename='pup_logo.png') }}" alt="PUP Logo" class="brand-logo">
+
+            <span>
+                PUPC <b>Classroom</b>
+                <small>ATTENDANCE MADE SIMPLE</small>
+            </span>
+        </a>
+
+        <nav>
+            {% if session.get('user_id') %}
+                <a href="{{ url_for('dashboard') }}">Dashboard</a>
+                <a href="{{ url_for('settings') }}">Settings</a>
+
+                {% if session.get('role') == 'teacher' %}
+                    <a href="{{ url_for('teacher_roster') }}">Roster</a>
+                    <a href="{{ url_for('teacher_attendance') }}">Attendance</a>
+                    <a href="{{ url_for('phase3_tools_page') }}">Phase 3 Tools</a>
+                {% endif %}
+
+                <span class="user-chip">
+                    {{ session.get('username') }} ·
+                    {{ session.get('role')|title }}
+                </span>
+
+                <a class="nav-cta" href="{{ url_for('logout') }}">
+                    Sign out
+                </a>
+            {% else %}
+                <a href="{{ url_for('login') }}">Sign in</a>
+
+                <a class="nav-cta" href="{{ url_for('register') }}">
+                    Create account
+                </a>
+            {% endif %}
+        </nav>
+    </header>
+
+    <main class="page">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="flash-list">
+                    {% for category, message in messages %}
+                        <div class="flash {{ category }}">
+                            {{ message }}
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="footer">
+        <span>PUP Campus Classroom</span>
+        <span>
+            Polytechnic University of the Philippines · Attendance System
+        </span>
+    </footer>
+
+    <script>
+        document.querySelectorAll('form[data-confirm]').forEach(form => {
+            form.addEventListener('submit', e => {
+                if (!confirm(form.dataset.confirm)) {
+                    e.preventDefault();
+                }
+            });
+        });
+    </script>
+
+    {% block scripts %}{% endblock %}
+</body>
+</html>

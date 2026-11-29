@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+
+{% block title %}Phase 3 Tools | Campus Classroom{% endblock %}
+
+{% block content %}
+<div class="dashboard-heading">
+    <div>
+        <div class="eyebrow">DATA STRUCTURES AND ALGORITHMS</div>
+        <h1>Phase 3 Project Tools</h1>
+        <p>Search, sort, and review attendance data using Python algorithms.</p>
+    </div>
+</div>
+
+<div class="stat-grid">
+    <div class="stat-card"><span class="stat-label">PRESENT</span><strong>{{ summary.get('Present', 0) }}</strong></div>
+    <div class="stat-card"><span class="stat-label">LATE</span><strong>{{ summary.get('Late', 0) }}</strong></div>
+    <div class="stat-card"><span class="stat-label">ABSENT</span><strong>{{ summary.get('Absent', 0) }}</strong></div>
+</div>
+
+<section class="content-card">
+    <div class="section-heading">
+        <div><h2>Attendance search and sorting</h2><p>Search by student, subject, section, or status.</p></div>
+    </div>
+    <form method="GET" class="form-stack compact-form">
+        <label>Attendance date
+            <input type="date" name="date" value="{{ selected_date.isoformat() }}">
+        </label>
+        <label>Search keyword
+            <input type="text" name="search" value="{{ keyword }}" placeholder="e.g. Juan, Python, BSIT, Late">
+        </label>
+        <label>Sort records by
+            <select name="sort">
+                <option value="student" {% if sort_by == 'student' %}selected{% endif %}>Student name</option>
+                <option value="subject" {% if sort_by == 'subject' %}selected{% endif %}>Subject</option>
+                <option value="status" {% if sort_by == 'status' %}selected{% endif %}>Attendance status</option>
+            </select>
+        </label>
+        <button class="button primary" type="submit">Apply search and sort</button>
+    </form>
+    <p><b>{{ records|length }}</b> result(s) from {{ total_records }} attendance entries.</p>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Student</th><th>Section</th><th>Subject</th><th>Status</th><th>Check in</th></tr></thead>
+            <tbody>
+            {% for row in records %}
+                <tr>
+                    <td>{{ row.student.username }}</td>
+                    <td>{{ row.schedule.section }}</td>
+                    <td>{{ row.schedule.subject }}</td>
+                    <td>{{ row.status }}</td>
+                    <td>{{ row.record.check_in_time.strftime('%I:%M %p') if row.record and row.record.check_in_time else '—' }}</td>
+                </tr>
+            {% else %}
+                <tr><td colspan="5" class="empty-cell">No matching records found.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section class="content-card">
+    <h2>Data structures used in this prototype</h2>
+    <div class="two-column">
+        <div>
+            <h3>1. List</h3>
+            <p>Attendance entries are collected in a Python list so the system can loop through, search, and sort the records.</p>
+            <p><b>Example:</b> <code>records = [row1, row2, row3]</code></p>
+            <p><b>Access by index:</b> O(1). Searching every entry: O(n).</p>
+        </div>
+        <div>
+            <h3>2. Dictionary</h3>
+            <p>The attendance summary uses a dictionary. Each status is a key and its total count is the value.</p>
+            <p><b>Example:</b> <code>{'Present': 4, 'Late': 2}</code></p>
+            <p><b>Average lookup:</b> O(1). Building the summary: O(n).</p>
+        </div>
+        <div>
+            <h3>3. Stack</h3>
+            <p>Checked-in attendance entries are pushed onto a stack. The newest check-in is at the top (Last-In, First-Out).</p>
+            <p><b>Stack size:</b> {{ stack_size }} checked-in entries. <b>Push/Pop:</b> O(1).</p>
+            <p><b>Latest activity:</b> {% if stack_top %}{{ stack_top.student.username }} - {{ stack_top.schedule.subject }}{% else %}No check-ins yet{% endif %}</p>
+        </div>
+    </div>
+</section>
+
+<section class="content-card">
+    <h2>Algorithms demonstrated</h2>
+    <div class="two-column">
+        <div>
+            <h3>1. Linear Search</h3>
+            <p>The system checks each attendance entry and compares its student, subject, section, and status with the search keyword.</p>
+            <p><b>Time complexity:</b> O(n), because it may inspect every record.</p>
+        </div>
+        <div>
+            <h3>2. Insertion Sort</h3>
+            <p>The system takes one record at a time and inserts it into its correct position in the already-sorted portion.</p>
+            <p><b>Average/worst time complexity:</b> O(n²). Best case: O(n), when the records are already sorted.</p>
+        </div>
+    </div>
+</section>
+
+<section class="content-card">
+    <h2>Recent check-in activity (Stack / LIFO)</h2>
+    <p>The newest activity appears first because it was pushed last.</p>
+    <ol>
+    {% for row in recent_activity %}
+        <li>{{ row.student.username }} - {{ row.schedule.subject }} - {{ row.record.check_in_time.strftime('%b %d, %I:%M %p') }}</li>
+    {% else %}
+        <li>No check-in activity for this date.</li>
+    {% endfor %}
+    </ol>
+</section>
+{% endblock %}

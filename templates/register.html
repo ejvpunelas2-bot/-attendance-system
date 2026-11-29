@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+
+{% block title %}Create account | Campus Classroom{% endblock %}
+
+{% block content %}
+<section class="auth-layout register-layout">
+    <div class="auth-aside">
+        <div class="eyebrow light">LET'S GET STARTED</div>
+
+        <h1>
+            Your campus<br>
+            day starts <em>here.</em>
+        </h1>
+
+        <p>
+            Create an account to connect with your classes, schedules,
+            and attendance.
+        </p>
+
+        <div class="aside-quote">
+            One place for the things that keep you on track.
+            <small>STUDENT OR TEACHER</small>
+        </div>
+    </div>
+
+    <div class="auth-panel">
+        <div class="panel-heading">
+            <span class="panel-symbol">＋</span>
+            <h2>Create your account</h2>
+            <p>Fill in the details to join Campus Classroom.</p>
+        </div>
+
+        {% if message %}
+            <div class="flash error">{{ message }}</div>
+        {% endif %}
+
+        <form
+            method="POST"
+            action="{{ url_for('register') }}"
+            class="form-stack"
+            id="register-form"
+        >
+            <label>
+                Account type
+                <select name="role" id="role" required>
+                    <option value="student">Student</option>
+                    <option value="teacher">Teacher</option>
+                </select>
+            </label>
+
+            <label>
+                Username
+                <input
+                    name="username"
+                    required
+                    autocomplete="username"
+                    placeholder="Choose a username"
+                >
+            </label>
+
+            <label>
+                Password
+                <input
+                    type="password"
+                    name="password"
+                    required
+                    minlength="8"
+                    autocomplete="new-password"
+                    placeholder="At least 8 characters"
+                >
+            </label>
+
+            <div id="student-fields">
+                <label>
+                    Course, year, and section
+                    <select name="section" id="section">
+                        <option value="">Select your section</option>
+
+                        {% for course in ['BTLED', 'BSENT', 'BSIT'] %}
+                            {% for year in range(1, 5) %}
+                                {% for section_number in range(1, 4) %}
+                                    <option value="{{ course }} {{ year }}-{{ section_number }}">
+                                        {{ course }} · Year {{ year }} · Section {{ section_number }}
+                                    </option>
+                                {% endfor %}
+                            {% endfor %}
+                        {% endfor %}
+                    </select>
+                </label>
+            </div>
+
+            <div id="teacher-fields" hidden>
+                <label>
+                    Teacher authorization code
+                    <input
+                        name="teacher_code"
+                        id="teacher_code"
+                        placeholder="Enter the code provided by admin"
+                    >
+                </label>
+
+                <p class="help-text">
+                    Ask your project administrator for the teacher code.
+                </p>
+            </div>
+
+            <button class="button primary full" type="submit">
+                Create account <span>→</span>
+            </button>
+        </form>
+
+        <p class="form-bottom">
+            Already registered?
+            <a href="{{ url_for('login') }}">Sign in</a>
+        </p>
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const roleSelect = document.getElementById('role');
+    const studentFields = document.getElementById('student-fields');
+    const teacherFields = document.getElementById('teacher-fields');
+    const sectionSelect = document.getElementById('section');
+    const teacherCode = document.getElementById('teacher_code');
+
+    function updateRole() {
+        const teacher = roleSelect.value === 'teacher';
+
+        studentFields.hidden = teacher;
+        teacherFields.hidden = !teacher;
+
+        sectionSelect.required = !teacher;
+        teacherCode.required = teacher;
+    }
+
+    roleSelect.addEventListener('change', updateRole);
+    updateRole();
+</script>
+{% endblock %}

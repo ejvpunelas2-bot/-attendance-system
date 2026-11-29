@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+
+{% block title %}Campus Classroom | Welcome{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <div class="hero-copy">
+        <div class="eyebrow">
+            <span class="dot"></span>
+            A calmer way to take attendance
+        </div>
+
+        <h1>
+            Every class.<br>
+            <em>Every moment.</em><br>
+            Accounted for.
+        </h1>
+
+        <p>
+            Simple classroom attendance for students and teachers.
+            Track schedules, avoid section time conflicts, and
+            view attendance records seamlessly.
+        </p>
+
+        <div class="hero-actions">
+            <a class="button primary" href="{{ url_for('register') }}">
+                Get started <span>↗</span>
+            </a>
+
+            <a class="button secondary" href="{{ url_for('login') }}">
+                Sign in
+            </a>
+        </div>
+
+        <div class="trust-line">
+            <span>✓</span>
+            Student-friendly · Conflict validation · Easy to use
+        </div>
+    </div>
+
+    <div class="hero-art">
+        <div class="sun"></div>
+
+        <div class="art-card card-back"></div>
+
+        <div class="art-card card-front">
+            <div class="mock-top">
+                <span>GOOD MORNING</span>
+                <span class="mini-avatar">S</span>
+            </div>
+
+            <h3>Your day, in order.</h3>
+
+            <div class="mock-class">
+                <span class="mock-icon">01</span>
+
+                <div>
+                    <b>Data Communication</b>
+                    <small>1:00 PM – 3:00 PM</small>
+                </div>
+
+                <span class="pill">UP NEXT</span>
+            </div>
+
+            <div class="mock-class">
+                <span class="mock-icon pale">02</span>
+
+                <div>
+                    <b>Programming</b>
+                    <small>3:00 PM – 5:00 PM</small>
+                </div>
+            </div>
+
+            <div class="mock-footer">
+                <span>ATTENDANCE STATUS</span>
+
+                <b>
+                    <span class="green-dot"></span>
+                    Ready to check in
+                </b>
+            </div>
+        </div>
+
+        <div class="float-note">
+            <span class="check-round">✓</span>
+
+            <div>
+                <b>You're all set</b>
+                <small>Keep showing up.</small>
+            </div>
+        </div>
+
+        <div class="leaf leaf-one"></div>
+        <div class="leaf leaf-two"></div>
+    </div>
+</section>
+
+<section class="feature-row">
+    <div>
+        <span class="feature-icon">⚡</span>
+        <b>Quick check-in</b>
+        <small>Seamless attendance logging</small>
+    </div>
+
+    <div>
+        <span class="feature-icon">▦</span>
+        <b>Class schedules</b>
+        <small>Conflict-free section calendars</small>
+    </div>
+
+    <div>
+        <span class="feature-icon">◷</span>
+        <b>Clear records</b>
+        <small>Review attendance history</small>
+    </div>
+</section>
+{% endblock %}

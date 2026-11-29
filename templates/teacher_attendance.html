@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+
+{% block title %}
+    Attendance Records | Campus Classroom
+{% endblock %}
+
+{% block content %}
+
+<div class="dashboard-heading">
+    <div>
+        <div class="eyebrow">ATTENDANCE REPORTS</div>
+
+        <h1>Student attendance</h1>
+
+        <p>Review records for the classes you manage.</p>
+    </div>
+
+    <a
+        class="button secondary"
+        href="{{ url_for('teacher_dashboard') }}"
+    >
+        ← Dashboard
+    </a>
+</div>
+
+
+<section class="content-card">
+
+    <!-- Attendance Date Filter -->
+    <form method="GET" class="filter-form">
+
+        <label>
+            Attendance date
+
+            <input
+                type="date"
+                name="date"
+                value="{{ selected_date.isoformat() }}"
+                required
+            >
+        </label>
+
+        <button
+            class="button primary"
+            type="submit"
+        >
+            View records →
+        </button>
+
+    </form>
+
+
+    <!-- Attendance Records Table -->
+    <div class="table-wrap">
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Student</th>
+                    <th>Section</th>
+                    <th>Subject</th>
+                    <th>Date</th>
+                    <th>Check in</th>
+                    <th>Check out</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+
+            <tbody>
+
+                {% for row in rows %}
+
+                <tr>
+                    <td>
+                        {{ row.student.username }}
+                    </td>
+
+                    <td>
+                        {{ row.schedule.section }}
+                    </td>
+
+                    <td>
+                        {{ row.schedule.subject }}
+                    </td>
+
+                    <td>
+                        {{ selected_date.strftime('%b %d, %Y') }}
+                    </td>
+
+                    <td>
+                        {% if row.record and row.record.check_in_time %}
+                            {{ row.record.check_in_time.strftime('%I:%M %p') }}
+                        {% else %}
+                            Not recorded
+                        {% endif %}
+                    </td>
+
+                    <td>
+                        {% if row.record and row.record.check_out_time %}
+                            {{ row.record.check_out_time.strftime('%I:%M %p') }}
+                        {% else %}
+                            Not recorded
+                        {% endif %}
+                    </td>
+
+                    <td>
+                        <span class="status-badge {{ row.status|lower }}">
+                            {{ row.status }}
+                        </span>
+                    </td>
+                </tr>
+
+                {% else %}
+
+                <tr>
+                    <td colspan="7" class="empty-cell">
+                        No records found.
+                    </td>
+                </tr>
+
+                {% endfor %}
+
+            </tbody>
+        </table>
+
+    </div>
+
+</section>
+
+{% endblock %}

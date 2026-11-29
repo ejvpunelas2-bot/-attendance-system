@@ -1,0 +1,241 @@
+{% extends "base.html" %}
+
+{% block title %}Student Dashboard | Campus Classroom{% endblock %}
+
+{% block content %}
+<div class="dashboard-heading">
+    <div>
+        <div class="eyebrow">STUDENT SPACE</div>
+
+        <h1>
+            Hello, {{ student.username }}
+            <span class="wave">✳</span>
+        </h1>
+
+        <p>Here's what's happening with your classes today.</p>
+    </div>
+
+    <div class="date-chip">
+        {{ now.strftime('%A, %B %d') }}
+    </div>
+</div>
+
+<div class="stat-grid">
+    <div class="stat-card">
+        <span class="stat-label">YOUR SECTION</span>
+        <strong>{{ student.section }}</strong>
+        <small>Course and class group</small>
+    </div>
+
+    <div class="stat-card">
+        <span class="stat-label">CLASSES TODAY</span>
+        <strong>{{ class_sessions|length }}</strong>
+        <small>Scheduled for your section</small>
+    </div>
+
+    <div class="stat-card">
+        <span class="stat-label">CHECK-IN RULE</span>
+        <strong class="small-stat">GPS Required</strong>
+        <small>Must be on school grounds</small>
+    </div>
+</div>
+
+<section class="content-card">
+    <div class="section-heading">
+        <div>
+            <h2>Today's classes</h2>
+            <p>Check in with GPS verification when class is available.</p>
+        </div>
+
+        <span class="section-count">
+            {{ class_sessions|length }} CLASSES
+        </span>
+    </div>
+
+    {% for item in class_sessions %}
+        <article class="class-row">
+            <div class="class-time">
+                <b>
+                    {{ item.schedule.start_time.strftime('%I:%M %p') }}
+                </b>
+                <small>
+                    {{ item.schedule.end_time.strftime('%I:%M %p') }}
+                </small>
+            </div>
+
+            <div class="class-main">
+                <h3>{{ item.schedule.subject }}</h3>
+                <p>
+                    {{ item.schedule.room or 'Room not set' }}
+                    · Section: {{ item.schedule.section }}
+                </p>
+            </div>
+
+            <div class="class-actions">
+                {% if item.record and item.record.check_out_time %}
+                    <span class="status-badge done">
+                        Checked out
+                    </span>
+
+                {% elif item.record and item.record.check_in_time %}
+                    <span class="status-badge present">
+                        {{ item.record.status }}
+                    </span>
+
+                    {% if item.can_check_out %}
+                        <button
+                            class="button small primary"
+                            onclick="performAction('{{ url_for('check_out', schedule_id=item.schedule.id) }}', this, false)"
+                        >
+                            Check out
+                        </button>
+                    {% endif %}
+
+                {% elif item.can_check_in %}
+                    <button
+                        class="button small primary"
+                        onclick="performAction('{{ url_for('check_in', schedule_id=item.schedule.id) }}', this, true)"
+                    >
+                        Check in (GPS)
+                    </button>
+
+                {% else %}
+                    <span class="status-badge muted">
+                        Not available
+                    </span>
+                {% endif %}
+            </div>
+        </article>
+
+    {% else %}
+        <div class="empty-state">
+            <span>▦</span>
+            <b>No classes scheduled today</b>
+            <p>
+                When a teacher adds a class for your section,
+                it will appear here.
+            </p>
+        </div>
+    {% endfor %}
+</section>
+
+<section class="content-card">
+    <div class="section-heading">
+        <div>
+            <h2>Recent attendance</h2>
+            <p>Your latest check-in records.</p>
+        </div>
+    </div>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Class</th>
+                    <th>Check in</th>
+                    <th>Check out</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for r in records %}
+                    <tr>
+                        <td>
+                            {{ r.attendance_date.strftime('%b %d, %Y') }}
+                        </td>
+                        <td>{{ r.schedule.subject }}</td>
+                        <td>
+                            {{ r.check_in_time.strftime('%I:%M %p') if r.check_in_time else '—' }}
+                        </td>
+                        <td>
+                            {{ r.check_out_time.strftime('%I:%M %p') if r.check_out_time else '—' }}
+                        </td>
+                        <td>
+                            <span class="status-badge {{ r.status|lower }}">
+                                {{ r.status }}
+                            </span>
+                        </td>
+                    </tr>
+
+                {% else %}
+                    <tr>
+                        <td colspan="5" class="empty-cell">
+                            No attendance records yet.
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function performAction(url, button, requireGPS) {
+    button.disabled = true;
+    button.textContent = 'Processing…';
+
+    let payload = {};
+
+    if (requireGPS) {
+        if (!navigator.geolocation) {
+            alert('Your browser does not support GPS location.');
+            button.disabled = false;
+            button.textContent = 'Check in (GPS)';
+            return;
+        }
+
+        button.textContent = 'Getting GPS location…';
+
+        try {
+            const pos = await new Promise((resolve, reject) => {
+                navigator.geolocation.getCurrentPosition(resolve, reject, {
+                    enableHighAccuracy: true,
+                    timeout: 15000,
+                    maximumAge: 0
+                });
+            });
+
+            payload = {
+                latitude: pos.coords.latitude,
+                longitude: pos.coords.longitude
+            };
+        } catch (err) {
+            alert('Could not get GPS location. Please allow location permissions in your browser and try again.');
+            button.disabled = false;
+            button.textContent = 'Check in (GPS)';
+            return;
+        }
+    }
+
+    button.textContent = 'Checking in…';
+
+    try {
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(payload)
+        });
+
+        const data = await response.json();
+        alert(data.message || 'Request complete.');
+
+        if (data.ok) {
+            location.reload();
+        } else {
+            button.disabled = false;
+            button.textContent = requireGPS ? 'Check in (GPS)' : 'Check out';
+        }
+    } catch (e) {
+        alert('Could not contact the server. Please try again.');
+        button.disabled = false;
+        button.textContent = requireGPS ? 'Check in (GPS)' : 'Check out';
+    }
+}
+</script>
+{% endblock %}

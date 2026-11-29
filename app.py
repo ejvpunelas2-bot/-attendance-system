@@ -1,0 +1,942 @@
+import os
+import math
+import io
+import qrcode
+from datetime import datetime, date, time, timedelta
+from zoneinfo import ZoneInfo
+from functools import wraps
+
+from flask import (
+    Flask,
+    render_template,
+    request,
+    redirect,
+    url_for,
+    session,
+    flash,
+    jsonify,
+    send_file
+)
+from flask_sqlalchemy import SQLAlchemy
+from werkzeug.security import generate_password_hash, check_password_hash
+
+from phase3_tools import (
+    linear_search,
+    insertion_sort,
+    build_attendance_summary,
+    build_recent_activity_stack
+)
+
+
+def local_now():
+    return datetime.now(ZoneInfo("Asia/Manila")).replace(tzinfo=None)
+
+
+app = Flask(__name__)
+app.config["SECRET_KEY"] = os.environ.get(
+    "SECRET_KEY",
+    "change-this-before-deployment"
+)
+
+database_url = os.environ.get(
+    "DATABASE_URL",
+    "sqlite:///attendance.db"
+)
+
+if database_url.startswith("postgres://"):
+    database_url = database_url.replace(
+        "postgres://",
+        "postgresql://",
+        1
+    )
+
+app.config["SQLALCHEMY_DATABASE_URI"] = database_url
+app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+
+db = SQLAlchemy(app)
+
+TEACHER_CODE = os.environ.get("TEACHER_CODE", "TEACHER2026")
+LATE_GRACE_MINUTES = 15
+
+# Campus GPS Coordinates & Radius
+CAMPUS_LATITUDE = float(os.environ.get("CAMPUS_LATITUDE", "14.148458"))
+CAMPUS_LONGITUDE = float(os.environ.get("CAMPUS_LONGITUDE", "121.311829"))
+CAMPUS_RADIUS_METERS = float(os.environ.get("CAMPUS_RADIUS_METERS", "10000"))
+
+
+# ==========================================
+# DATABASE MODELS
+# ==========================================
+
+class User(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(50), unique=True, nullable=False)
+    password = db.Column(db.String(200), nullable=False)
+    role = db.Column(db.String(20), nullable=False)
+    section = db.Column(db.String(80), default="")
+
+
+class StudentEnrollment(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    section = db.Column(db.String(80), nullable=False)
+    status = db.Column(db.String(30), default="Active")
+
+    student = db.relationship("User", backref="enrollments")
+
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "section", name="one_enrollment_per_user_section"),
+    )
+
+
+class Schedule(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    teacher_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id"),
+        nullable=False
+    )
+    subject = db.Column(db.String(120), nullable=False)
+    section = db.Column(db.String(80), nullable=False)
+    room = db.Column(db.String(80), default="")
+    day_of_week = db.Column(db.Integer, nullable=False)
+    start_time = db.Column(db.Time, nullable=False)
+    end_time = db.Column(db.Time, nullable=False)
+    grace_minutes = db.Column(db.Integer, default=15)
+
+    teacher = db.relationship("User", backref="schedules")
+
+
+class Attendance(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id"),
+        nullable=False
+    )
+    schedule_id = db.Column(
+        db.Integer,
+        db.ForeignKey("schedule.id"),
+        nullable=False
+    )
+    attendance_date = db.Column(
+        db.Date,
+        nullable=False,
+        default=date.today
+    )
+    check_in_time = db.Column(db.DateTime)
+    check_out_time = db.Column(db.DateTime)
+    status = db.Column(db.String(30), default="Absent")
+
+    student = db.relationship("User", backref="attendance_records")
+    schedule = db.relationship("Schedule", backref="attendance_records")
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "user_id",
+            "schedule_id",
+            "attendance_date",
+            name="one_record_per_student_class_day"
+        ),
+    )
+
+
+class Notice(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    teacher_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id"),
+        nullable=False
+    )
+    student_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id"),
+        nullable=False
+    )
+    schedule_id = db.Column(
+        db.Integer,
+        db.ForeignKey("schedule.id"),
+        nullable=False
+    )
+    created_at = db.Column(
+        db.DateTime,
+        default=datetime.now,
+        nullable=False
+    )
+    message = db.Column(db.String(255), nullable=False)
+    read = db.Column(db.Boolean, default=False)
+
+
+with app.app_context():
+    db.create_all()
+
+
+# ==========================================
+# GPS DISTANCE HELPER
+# ==========================================
+
+def distance_m(lat1, lon1, lat2, lon2):
+    r = 6371000
+    p1 = math.radians(lat1)
+    p2 = math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = (
+        math.sin(dp / 2) ** 2
+        + math.cos(p1)
+        * math.cos(p2)
+        * math.sin(dl / 2) ** 2
+    )
+    return r * 2 * math.atan2(math.sqrt(a), math.sqrt(max(0, 1 - a)))
+
+
+# ==========================================
+# LOGIN AND PERMISSION HELPERS
+# ==========================================
+
+def login_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if "user_id" not in session:
+            return redirect(url_for("login"))
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+def role_required(role):
+    def deco(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            if "user_id" not in session:
+                return redirect(url_for("login"))
+            if session.get("role") != role:
+                flash("You do not have permission to open that page.", "error")
+                return redirect(url_for("dashboard"))
+            return fn(*args, **kwargs)
+        return wrapper
+    return deco
+
+
+# ==========================================
+# ATTENDANCE HELPERS
+# ==========================================
+
+def get_or_create_record(student, schedule, day=None):
+    day = day or local_now().date()
+    record = Attendance.query.filter_by(
+        user_id=student.id,
+        schedule_id=schedule.id,
+        attendance_date=day
+    ).first()
+
+    if not record:
+        record = Attendance(
+            user_id=student.id,
+            schedule_id=schedule.id,
+            attendance_date=day,
+            status="Absent"
+        )
+        db.session.add(record)
+        db.session.flush()
+
+    return record
+
+
+# ==========================================
+# HOME
+# ==========================================
+
+@app.route("/")
+def home():
+    if "user_id" in session:
+        return redirect(url_for("dashboard"))
+    return render_template("home.html")
+
+
+# ==========================================
+# REGISTER
+# ==========================================
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if "user_id" in session:
+        return redirect(url_for("dashboard"))
+
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        role = request.form.get("role", "student")
+        section = request.form.get("section", "").strip()
+        code = request.form.get("teacher_code", "")
+
+        valid_sections = {
+            f"{c} {y}-{s}"
+            for c in ("BTLED", "BSENT", "BSIT")
+            for y in range(1, 5)
+            for s in range(1, 4)
+        }
+
+        message = ""
+        if not username or not password:
+            message = "Username and password are required."
+        elif len(password) < 8:
+            message = "Password must be at least 8 characters."
+        elif role not in ("student", "teacher"):
+            message = "Invalid account type."
+        elif role == "teacher" and code != TEACHER_CODE:
+            message = "Invalid teacher authorization code."
+        elif role == "student" and section not in valid_sections:
+            message = "Please select a valid course, year, and section."
+        elif User.query.filter_by(username=username).first():
+            message = "Username already exists."
+
+        if message:
+            return render_template("register.html", message=message)
+
+        user = User(
+            username=username,
+            password=generate_password_hash(password),
+            role=role,
+            section=section if role == "student" else ""
+        )
+        db.session.add(user)
+        db.session.flush()
+
+        if role == "student":
+            enrollment = StudentEnrollment(
+                user_id=user.id,
+                section=section,
+                status="Active"
+            )
+            db.session.add(enrollment)
+
+        db.session.commit()
+
+        flash("Account created. You can now sign in.", "success")
+        return redirect(url_for("login"))
+
+    return render_template("register.html", message="")
+
+
+# ==========================================
+# LOGIN
+# ==========================================
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if "user_id" in session:
+        return redirect(url_for("dashboard"))
+
+    if request.method == "POST":
+        user = User.query.filter_by(
+            username=request.form.get("username", "").strip()
+        ).first()
+
+        if user and check_password_hash(user.password, request.form.get("password", "")):
+            session.clear()
+            session.update(
+                user_id=user.id,
+                username=user.username,
+                role=user.role
+            )
+            next_url = session.pop("next_after_login", None)
+            if next_url and next_url.startswith("/") and not next_url.startswith("//"):
+                return redirect(next_url)
+            return redirect(url_for("dashboard"))
+
+        return render_template("login.html", message="Incorrect username or password.")
+
+    return render_template("login.html", message="")
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("home"))
+
+
+# ==========================================
+# SETTINGS & PASSWORD CHANGE
+# ==========================================
+
+@app.route("/settings", methods=["GET", "POST"])
+@login_required
+def settings():
+    user = db.session.get(User, session["user_id"])
+    
+    if request.method == "POST":
+        current_password = request.form.get("current_password", "")
+        new_password = request.form.get("new_password", "")
+        confirm_password = request.form.get("confirm_password", "")
+        
+        message = ""
+        if not check_password_hash(user.password, current_password):
+            message = "Incorrect current password."
+        elif len(new_password) < 8:
+            message = "New password must be at least 8 characters."
+        elif new_password != confirm_password:
+            message = "New passwords do not match."
+            
+        if message:
+            flash(message, "error")
+            return render_template("settings.html", user=user)
+            
+        user.password = generate_password_hash(new_password)
+        db.session.commit()
+        flash("Password updated successfully.", "success")
+        return redirect(url_for("settings"))
+        
+    return render_template("settings.html", user=user)
+
+
+# ==========================================
+# DASHBOARD REDIRECT
+# ==========================================
+
+@app.route("/dashboard")
+@login_required
+def dashboard():
+    if session["role"] == "teacher":
+        return redirect(url_for("teacher_dashboard"))
+    return redirect(url_for("student_dashboard"))
+
+
+# ==========================================
+# STUDENT DASHBOARD
+# ==========================================
+
+@app.route("/student")
+@login_required
+@role_required("student")
+def student_dashboard():
+    student = db.session.get(User, session["user_id"])
+    now = local_now()
+
+    enrollment = StudentEnrollment.query.filter_by(user_id=student.id, section=student.section).first()
+    if enrollment and enrollment.status != "Active":
+        flash(f"Your enrollment status is currently marked as: {enrollment.status}.", "error")
+
+    schedules = Schedule.query.filter_by(
+        section=student.section,
+        day_of_week=now.weekday()
+    ).order_by(Schedule.start_time).all()
+
+    sessions = []
+    for sch in schedules:
+        record = Attendance.query.filter_by(
+            user_id=student.id,
+            schedule_id=sch.id,
+            attendance_date=now.date()
+        ).first()
+
+        start = datetime.combine(now.date(), sch.start_time)
+        end = datetime.combine(now.date(), sch.end_time)
+
+        sessions.append({
+            "schedule": sch,
+            "record": record,
+            "can_check_in": (
+                enrollment and enrollment.status == "Active"
+                and start - timedelta(minutes=10) <= now <= end
+                and (not record or not record.check_in_time)
+            ),
+            "can_check_out": bool(
+                record
+                and record.check_in_time
+                and not record.check_out_time
+            )
+        })
+
+    records = Attendance.query.filter_by(
+        user_id=student.id
+    ).order_by(Attendance.attendance_date.desc()).limit(30).all()
+
+    return render_template(
+        "student_dashboard.html",
+        student=student,
+        class_sessions=sessions,
+        records=records,
+        now=now,
+        enrollment_status=enrollment.status if enrollment else "Active"
+    )
+
+
+# ==========================================
+# TEACHER DASHBOARD
+# ==========================================
+
+@app.route("/teacher")
+@login_required
+@role_required("teacher")
+def teacher_dashboard():
+    now = local_now()
+
+    schedules = Schedule.query.filter_by(
+        teacher_id=session["user_id"]
+    ).order_by(Schedule.day_of_week, Schedule.start_time).all()
+
+    all_schedules = Schedule.query.order_by(Schedule.day_of_week, Schedule.start_time).all()
+    today = [s for s in schedules if s.day_of_week == now.weekday()]
+
+    stats = {"present": 0, "late": 0, "absent": 0}
+
+    for sch in today:
+        active_enrollments = StudentEnrollment.query.filter_by(section=sch.section, status="Active").all()
+        for enr in active_enrollments:
+            student = enr.student
+            rec = get_or_create_record(student, sch)
+            if (
+                not rec.check_in_time
+                and now > datetime.combine(now.date(), sch.start_time) + timedelta(minutes=LATE_GRACE_MINUTES)
+            ):
+                rec.status = "Absent"
+            if rec.status.lower() in stats:
+                stats[rec.status.lower()] += 1
+
+    db.session.commit()
+
+    return render_template(
+        "teacher_dashboard.html",
+        schedules=schedules,
+        all_schedules=all_schedules,
+        today_schedules=today,
+        stats=stats,
+        day_names=["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    )
+
+
+# ==========================================
+# TEACHER ROSTER MANAGEMENT
+# ==========================================
+
+@app.route("/teacher/roster", methods=["GET", "POST"])
+@login_required
+@role_required("teacher")
+def teacher_roster():
+    selected_section = request.args.get("section", "BSIT 1-1")
+
+    valid_sections = [
+        f"{c} {y}-{s}"
+        for c in ("BTLED", "BSENT", "BSIT")
+        for y in range(1, 5)
+        for s in range(1, 4)
+    ]
+
+    if request.method == "POST":
+        enrollment_id = request.form.get("enrollment_id")
+        new_status = request.form.get("status")
+
+        enr = db.session.get(StudentEnrollment, enrollment_id)
+        if enr and new_status in ("Active", "Dropped", "LOA"):
+            enr.status = new_status
+            db.session.commit()
+            flash(f"Updated status for {enr.student.username} to {new_status}.", "success")
+
+        return redirect(url_for("teacher_roster", section=selected_section))
+
+    students = User.query.filter_by(role="student").all()
+    for st in students:
+        if st.section:
+            existing = StudentEnrollment.query.filter_by(user_id=st.id, section=st.section).first()
+            if not existing:
+                db.session.add(StudentEnrollment(user_id=st.id, section=st.section, status="Active"))
+    db.session.commit()
+
+    enrollments = StudentEnrollment.query.join(User).filter(StudentEnrollment.section == selected_section).order_by(User.username).all()
+
+    return render_template(
+        "teacher_roster.html",
+        selected_section=selected_section,
+        valid_sections=valid_sections,
+        enrollments=enrollments
+    )
+
+
+# ==========================================
+# SCHEDULE QR CODES
+# ==========================================
+
+def get_schedule_scan_url(schedule_id):
+    path = url_for("scan_schedule", schedule_id=schedule_id)
+    return f"http://172.20.10.4:5000{path}"
+
+
+@app.route("/schedule/<int:schedule_id>/qr")
+@login_required
+@role_required("teacher")
+def schedule_qr(schedule_id):
+    sch = Schedule.query.filter_by(
+        id=schedule_id,
+        teacher_id=session["user_id"]
+    ).first_or_404()
+
+    return render_template(
+        "schedule_qr.html",
+        schedule=sch,
+        scan_url=get_schedule_scan_url(sch.id),
+        day_names=["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    )
+
+
+@app.route("/schedule/<int:schedule_id>/qr.png")
+@login_required
+@role_required("teacher")
+def schedule_qr_image(schedule_id):
+    sch = Schedule.query.filter_by(
+        id=schedule_id,
+        teacher_id=session["user_id"]
+    ).first_or_404()
+
+    qr = qrcode.QRCode(box_size=8, border=4)
+    qr.add_data(get_schedule_scan_url(sch.id))
+    qr.make(fit=True)
+    image = qr.make_image(fill_color="black", back_color="white")
+
+    image_file = io.BytesIO()
+    image.save(image_file, format="PNG")
+    image_file.seek(0)
+
+    return send_file(image_file, mimetype="image/png", download_name=f"schedule-{sch.id}-qr.png")
+
+
+@app.route("/schedule/<int:schedule_id>/scan")
+def scan_schedule(schedule_id):
+    sch = Schedule.query.get_or_404(schedule_id)
+
+    if "user_id" not in session:
+        session["next_after_login"] = url_for("scan_schedule", schedule_id=sch.id)
+        return redirect(url_for("login"))
+
+    if session.get("role") != "student":
+        flash("Please sign in with a student account to use attendance QR codes.", "error")
+        return redirect(url_for("dashboard"))
+
+    student = db.session.get(User, session["user_id"])
+    if not student or student.section != sch.section:
+        flash("This QR code is for a different section.", "error")
+        return redirect(url_for("student_dashboard"))
+
+    enrollment = StudentEnrollment.query.filter_by(user_id=student.id, section=student.section).first()
+    if enrollment and enrollment.status != "Active":
+        flash(f"Cannot check in. Your status is currently {enrollment.status}.", "error")
+        return redirect(url_for("student_dashboard"))
+
+    now = local_now()
+    record = Attendance.query.filter_by(
+        user_id=student.id,
+        schedule_id=sch.id,
+        attendance_date=now.date()
+    ).first()
+
+    start = datetime.combine(now.date(), sch.start_time)
+    end = datetime.combine(now.date(), sch.end_time)
+    can_check_in = (
+        sch.day_of_week == now.weekday()
+        and start - timedelta(minutes=10) <= now <= end
+        and (not record or not record.check_in_time)
+    )
+    can_check_out = bool(record and record.check_in_time and not record.check_out_time)
+
+    return render_template(
+        "qr_checkin.html",
+        student=student,
+        schedule=sch,
+        record=record,
+        now=now,
+        can_check_in=can_check_in,
+        can_check_out=can_check_out,
+        is_today=(sch.day_of_week == now.weekday())
+    )
+
+
+# ==========================================
+# ADD CLASS SCHEDULE (SECTION-WIDE CONFLICT CHECKING)
+# ==========================================
+
+@app.route("/schedule/add", methods=["POST"])
+@login_required
+@role_required("teacher")
+def add_schedule():
+    try:
+        subject = request.form.get("subject", "").strip()
+        section = request.form.get("section", "").strip()
+        room = request.form.get("room", "").strip()
+
+        day = int(request.form.get("day_of_week", ""))
+        start = time.fromisoformat(request.form.get("start_time", ""))
+        end = time.fromisoformat(request.form.get("end_time", ""))
+
+        valid_sections = {
+            f"{c} {y}-{s}"
+            for c in ("BTLED", "BSENT", "BSIT")
+            for y in range(1, 5)
+            for s in range(1, 4)
+        }
+
+        if (
+            not subject
+            or section not in valid_sections
+            or day not in range(7)
+            or end <= start
+            or not room
+        ):
+            raise ValueError("Check the subject, section, room, day, and time.")
+
+        conflicting_schedule = Schedule.query.filter(
+            Schedule.section == section,
+            Schedule.day_of_week == day,
+            Schedule.start_time < end,
+            Schedule.end_time > start
+        ).first()
+
+        if conflicting_schedule:
+            flash(
+                f"Schedule conflict! Section {section} already has a class ({conflicting_schedule.subject}) scheduled during this time slot.",
+                "error"
+            )
+            return redirect(url_for("teacher_dashboard"))
+
+        schedule = Schedule(
+            teacher_id=session["user_id"],
+            subject=subject,
+            section=section,
+            room=room,
+            day_of_week=day,
+            start_time=start,
+            end_time=end,
+            grace_minutes=LATE_GRACE_MINUTES
+        )
+
+        db.session.add(schedule)
+        db.session.commit()
+
+        flash("Class schedule added successfully.", "success")
+
+    except (ValueError, TypeError):
+        flash("Could not add schedule. Check all fields and try again.", "error")
+
+    return redirect(url_for("teacher_dashboard"))
+
+
+# ==========================================
+# DELETE CLASS SCHEDULE
+# ==========================================
+
+@app.route("/schedule/<int:schedule_id>/delete", methods=["POST"])
+@login_required
+@role_required("teacher")
+def delete_schedule(schedule_id):
+    sch = Schedule.query.filter_by(
+        id=schedule_id,
+        teacher_id=session["user_id"]
+    ).first_or_404()
+
+    if Attendance.query.filter_by(schedule_id=sch.id).first():
+        flash("This schedule has attendance records and cannot be deleted.", "error")
+    else:
+        db.session.delete(sch)
+        db.session.commit()
+        flash("Schedule deleted.", "success")
+
+    return redirect(url_for("teacher_dashboard"))
+
+
+# ==========================================
+# CHECK IN AND CHECK OUT
+# ==========================================
+
+def attendance_action(schedule_id, action):
+    if "user_id" not in session or session.get("role") != "student":
+        return jsonify({"ok": False, "message": "Please sign in as a student."}), 401
+
+    student = db.session.get(User, session["user_id"])
+    
+    enrollment = StudentEnrollment.query.filter_by(user_id=student.id, section=student.section).first()
+    if enrollment and enrollment.status != "Active":
+        return jsonify({"ok": False, "message": f"Cannot check in. Your status is {enrollment.status}."}), 403
+
+    sch = Schedule.query.filter_by(
+        id=schedule_id,
+        section=student.section
+    ).first_or_404()
+
+    now = local_now()
+
+    if sch.day_of_week != now.weekday():
+        return jsonify({"ok": False, "message": "This class is not scheduled for today."}), 400
+
+    start = datetime.combine(now.date(), sch.start_time)
+    end = datetime.combine(now.date(), sch.end_time)
+
+    rec = get_or_create_record(student, sch, now.date())
+
+    if action == "check_in":
+        data = request.get_json(silent=True) or {}
+        try:
+            lat = float(data.get("latitude"))
+            lon = float(data.get("longitude"))
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "message": "GPS location permission is required to check in."}), 400
+
+        if distance_m(lat, lon, CAMPUS_LATITUDE, CAMPUS_LONGITUDE) > CAMPUS_RADIUS_METERS:
+            return jsonify({"ok": False, "message": "You must be within school grounds to check in."}), 403
+
+        if now < start - timedelta(minutes=10) or now > end:
+            return jsonify({
+                "ok": False,
+                "message": "Check-in is available 10 minutes before class until class ends."
+            }), 400
+
+        if rec.check_in_time:
+            return jsonify({"ok": False, "message": "You have already checked in."}), 400
+
+        rec.check_in_time = now
+
+        if now > start + timedelta(minutes=LATE_GRACE_MINUTES):
+            rec.status = "Late"
+        else:
+            rec.status = "Present"
+
+    else:
+        if not rec.check_in_time or rec.check_out_time:
+            return jsonify({"ok": False, "message": "You cannot check out right now."}), 400
+
+        rec.check_out_time = now
+        if now < end:
+            rec.status = "Early Checkout"
+
+    db.session.commit()
+
+    message = "Checked in successfully." if action == "check_in" else "Checked out successfully."
+    return jsonify({"ok": True, "message": message})
+
+
+@app.route("/check-in/<int:schedule_id>", methods=["POST"])
+def check_in(schedule_id):
+    return attendance_action(schedule_id, "check_in")
+
+
+@app.route("/check-out/<int:schedule_id>", methods=["POST"])
+def check_out(schedule_id):
+    return attendance_action(schedule_id, "check_out")
+
+
+# ==========================================
+# TEACHER ATTENDANCE RECORDS
+# ==========================================
+
+@app.route("/attendance")
+@login_required
+@role_required("teacher")
+def teacher_attendance():
+    selected_date = date.fromisoformat(
+        request.args.get("date", local_now().date().isoformat())
+    )
+
+    schedules = Schedule.query.filter_by(
+        teacher_id=session["user_id"]
+    ).all()
+
+    rows = []
+    for sch in schedules:
+        active_enrollments = StudentEnrollment.query.filter_by(section=sch.section, status="Active").all()
+        for enr in active_enrollments:
+            student = enr.student
+            rec = Attendance.query.filter_by(
+                user_id=student.id,
+                schedule_id=sch.id,
+                attendance_date=selected_date
+            ).first()
+
+            rows.append({
+                "student": student,
+                "schedule": sch,
+                "record": rec,
+                "status": rec.status if rec else "Absent"
+            })
+
+    return render_template(
+        "teacher_attendance.html",
+        rows=rows,
+        selected_date=selected_date
+    )
+
+
+# ==========================================
+# PHASE 3 TOOLS
+# ==========================================
+
+@app.route("/teacher/phase3-tools")
+@login_required
+@role_required("teacher")
+def phase3_tools_page():
+    selected_date = date.fromisoformat(
+        request.args.get("date", local_now().date().isoformat())
+    )
+    keyword = request.args.get("search", "").strip()
+    sort_by = request.args.get("sort", "student")
+
+    schedules = Schedule.query.filter_by(
+        teacher_id=session["user_id"]
+    ).all()
+
+    records = []
+    for sch in schedules:
+        active_enrollments = StudentEnrollment.query.filter_by(section=sch.section, status="Active").all()
+        for enr in active_enrollments:
+            student = enr.student
+            attendance = Attendance.query.filter_by(
+                user_id=student.id,
+                schedule_id=sch.id,
+                attendance_date=selected_date
+            ).first()
+
+            records.append({
+                "student": student,
+                "schedule": sch,
+                "record": attendance,
+                "status": attendance.status if attendance else "Absent"
+            })
+
+    filtered_records = linear_search(records, keyword)
+
+    sort_functions = {
+        "student": lambda row: row["student"].username.lower(),
+        "subject": lambda row: row["schedule"].subject.lower(),
+        "status": lambda row: row["status"].lower()
+    }
+    if sort_by not in sort_functions:
+        sort_by = "student"
+    filtered_records = insertion_sort(filtered_records, sort_functions[sort_by])
+
+    summary = build_attendance_summary(records)
+    activity_stack = build_recent_activity_stack(records)
+    recent_activity = list(reversed(activity_stack.items[-5:]))
+
+    return render_template(
+        "phase3_tools.html",
+        records=filtered_records,
+        total_records=len(records),
+        summary=summary,
+        recent_activity=recent_activity,
+        selected_date=selected_date,
+        keyword=keyword,
+        sort_by=sort_by,
+        stack_size=activity_stack.size(),
+        stack_top=activity_stack.peek()
+    )
+
+
+# ==========================================
+# RUN APPLICATION
+# ==========================================
+
+with app.app_context():
+    print("DATABASE LOCATION:")
+    print(db.engine.url)
+    print("INSTANCE FOLDER:")
+    print(app.instance_path)
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000, debug=True)

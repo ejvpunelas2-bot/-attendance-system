@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+
+{% block title %}Sign in | Campus Classroom{% endblock %}
+
+{% block content %}
+<section class="auth-layout">
+    <div class="auth-aside">
+        <div class="eyebrow light">WELCOME BACK</div>
+
+        <h1>
+            Good to have<br>
+            you <em>here.</em>
+        </h1>
+
+        <p>
+            Pick up where you left off and keep your classroom day
+            running smoothly.
+        </p>
+
+        <div class="aside-quote">
+            “Small steps, consistent progress.”
+            <small>YOUR CAMPUS CLASSROOM</small>
+        </div>
+    </div>
+
+    <div class="auth-panel">
+        <div class="panel-heading">
+            <span class="panel-symbol">↗</span>
+
+            <h2>Sign in to your account</h2>
+
+            <p>Enter your details below to continue.</p>
+        </div>
+
+        {% if message %}
+            <div class="flash error">
+                {{ message }}
+            </div>
+        {% endif %}
+
+        <form
+            method="POST"
+            action="{{ url_for('login') }}"
+            class="form-stack"
+        >
+            <label>
+                Username
+
+                <input
+                    name="username"
+                    required
+                    autocomplete="username"
+                    placeholder="Enter your username"
+                >
+            </label>
+
+            <label>
+                Password
+
+                <input
+                    type="password"
+                    name="password"
+                    required
+                    autocomplete="current-password"
+                    placeholder="Enter your password"
+                >
+            </label>
+
+            <button class="button primary full" type="submit">
+                Sign in <span>→</span>
+            </button>
+        </form>
+
+        <p class="form-bottom">
+            New to Campus Classroom?
+            <a href="{{ url_for('register') }}">Create an account</a>
+        </p>
+    </div>
+</section>
+{% endblock %}

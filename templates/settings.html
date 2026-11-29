@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}Settings | Campus Classroom{% endblock %}
+
+{% block content %}
+<div class="dashboard-heading">
+    <div>
+        <div class="eyebrow">ACCOUNT SETTINGS</div>
+        <h1>Security & Password</h1>
+        <p>Manage your account credentials and update your password.</p>
+    </div>
+</div>
+
+<section class="content-card" style="max-width: 600px; margin: 0 auto;">
+    <div class="section-heading">
+        <div>
+            <h2>Change password</h2>
+            <p>Ensure your account is using a secure password.</p>
+        </div>
+    </div>
+
+    <form method="POST" action="{{ url_for('settings') }}" class="form-stack">
+        <label>
+            Current password
+            <input type="password" name="current_password" required placeholder="Enter current password">
+        </label>
+
+        <label>
+            New password
+            <input type="password" name="new_password" required minlength="8" placeholder="At least 8 characters">
+        </label>
+
+        <label>
+            Confirm new password
+            <input type="password" name="confirm_password" required minlength="8" placeholder="Re-enter new password">
+        </label>
+
+        <button class="button primary full" type="submit">
+            Update password <span>→</span>
+        </button>
+    </form>
+</section>
+{% endblock %}

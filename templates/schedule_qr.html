@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block title %}Schedule QR Code{% endblock %}
+
+{% block content %}
+<section class="content-card">
+    <h1>Schedule QR Code</h1>
+    <h2>{{ schedule.subject }}</h2>
+    <p><strong>Section:</strong> {{ schedule.section }}</p>
+    <p><strong>Room:</strong> {{ schedule.room or 'Room not set' }}</p>
+    <p><strong>Day:</strong> {{ day_names[schedule.day_of_week] }}</p>
+    <p><strong>Time:</strong> {{ schedule.start_time.strftime('%I:%M %p') }} - {{ schedule.end_time.strftime('%I:%M %p') }}</p>
+
+    <p>Students can scan this code to open this specific class attendance page.</p>
+    <img src="{{ url_for('schedule_qr_image', schedule_id=schedule.id) }}" alt="QR code for {{ schedule.subject }}" width="280" height="280">
+    <p><a class="text-link" href="{{ scan_url }}">Open QR destination</a></p>
+    <p><button class="button secondary" type="button" onclick="window.print()">Print QR code</button></p>
+    <p><a class="text-link" href="{{ url_for('teacher_dashboard') }}">Back to teacher dashboard</a></p>
+</section>
+{% endblock %}
