@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
 
     <title>{% block title %}PUP Campus Classroom{% endblock %}</title>
-
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='pup_logo.png') }}">
     <link
         rel="stylesheet"
         href="{{ url_for('static', filename='style.css') }}"
     >
-
+    
     {% block head %}{% endblock %}
 </head>
 
