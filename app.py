@@ -91,6 +91,60 @@ class DeviceCooldown(db.Model):
     last_user = db.relationship("User")
 
 
+
+# ==========================================
+# STUDENT DEVICE ACCOUNT COOLDOWN
+# ==========================================
+
+DEVICE_COOKIE_NAME = "student_device_token"
+ACCOUNT_SWITCH_COOLDOWN_MINUTES = 30
+
+
+def get_device_token():
+    """Get this browser's device token, or create one for a new browser."""
+    token = request.cookies.get(DEVICE_COOKIE_NAME)
+    if not token:
+        token = secrets.token_urlsafe(32)
+    return token
+
+
+def hash_device_token(token):
+    """Store only a hash of the browser token in the database."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def get_device_cooldown(token):
+    """Find the cooldown record linked to this browser token."""
+    if not token:
+        return None
+    return DeviceCooldown.query.filter_by(
+        device_hash=hash_device_token(token)
+    ).first()
+
+
+def remaining_cooldown_seconds(device_record):
+    """Return the number of cooldown seconds remaining."""
+    if not device_record or not device_record.cooldown_until:
+        return 0
+    seconds_left = (
+        device_record.cooldown_until - local_now()
+    ).total_seconds()
+    return max(0, int(math.ceil(seconds_left)))
+
+
+def attach_device_cookie(response, token):
+    """Save the browser token so the same browser can be recognized later."""
+    response.set_cookie(
+        DEVICE_COOKIE_NAME,
+        token,
+        max_age=60 * 60 * 24 * 365,
+        httponly=True,
+        secure=request.is_secure,
+        samesite="Lax"
+    )
+    return response
+
+
 class StudentEnrollment(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
