@@ -15,8 +15,7 @@ from flask import (
     session,
     flash,
     jsonify,
-    send_file,
-    make_response
+    send_file
 )
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -260,7 +259,7 @@ def get_or_create_record(student, schedule, day=None):
 
 
 # ==========================================
-# HOME & AUTH ROUTES
+# HOME
 # ==========================================
 
 @app.route("/")
@@ -269,6 +268,10 @@ def home():
         return redirect(url_for("dashboard"))
     return render_template("home.html")
 
+
+# ==========================================
+# REGISTER
+# ==========================================
 
 @app.route("/register", methods=["GET", "POST"])
 def register():
@@ -333,36 +336,21 @@ def register():
     return render_template("register.html", message="")
 
 
+# ==========================================
+# LOGIN
+# ==========================================
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if "user_id" in session:
         return redirect(url_for("dashboard"))
 
     if request.method == "POST":
-        username = request.form.get("username", "").strip()
-        password = request.form.get("password", "")
-        user = User.query.filter_by(username=username).first()
+        user = User.query.filter_by(
+            username=request.form.get("username", "").strip()
+        ).first()
 
-        if user and check_password_hash(user.password, password):
-            # 30-minute account switching cooldown check
-            last_user_cookie = request.cookies.get("last_login_user_id")
-            last_time_cookie = request.cookies.get("last_login_timestamp")
-
-            if last_user_cookie and last_time_cookie:
-                try:
-                    last_uid = int(last_user_cookie)
-                    last_time = float(last_time_cookie)
-                    current_time = datetime.now().timestamp()
-
-                    if last_uid != user.id and (current_time - last_time) < 1800:
-                        remaining_mins = math.ceil((1800 - (current_time - last_time)) / 60)
-                        return render_template(
-                            "login.html",
-                            message=f"Device cooldown active: You cannot switch to another account on this phone for another {remaining_mins} minute(s)."
-                        )
-                except ValueError:
-                    pass
-
+        if user and check_password_hash(user.password, request.form.get("password", "")):
             session.clear()
             session.update(
                 user_id=user.id,
@@ -370,12 +358,9 @@ def login():
                 role=user.role
             )
             next_url = session.pop("next_after_login", None)
-            target_url = next_url if (next_url and next_url.startswith("/") and not next_url.startswith("//")) else url_for("dashboard")
-
-            resp = make_response(redirect(target_url))
-            resp.set_cookie("last_login_user_id", str(user.id), max_age=1800)
-            resp.set_cookie("last_login_timestamp", str(datetime.now().timestamp()), max_age=1800)
-            return resp
+            if next_url and next_url.startswith("/") and not next_url.startswith("//"):
+                return redirect(next_url)
+            return redirect(url_for("dashboard"))
 
         return render_template("login.html", message="Incorrect username or password.")
 
@@ -389,7 +374,7 @@ def logout():
 
 
 # ==========================================
-# SETTINGS
+# SETTINGS & PASSWORD CHANGE
 # ==========================================
 
 @app.route("/settings", methods=["GET", "POST"])
@@ -425,7 +410,7 @@ def settings():
 
 
 # ==========================================
-# DASHBOARDS & ROSTER
+# DASHBOARD REDIRECT
 # ==========================================
 
 @app.route("/dashboard")
@@ -435,6 +420,10 @@ def dashboard():
         return redirect(url_for("teacher_dashboard"))
     return redirect(url_for("student_dashboard"))
 
+
+# ==========================================
+# STUDENT DASHBOARD
+# ==========================================
 
 @app.route("/student")
 @login_required
@@ -492,6 +481,10 @@ def student_dashboard():
     )
 
 
+# ==========================================
+# TEACHER DASHBOARD
+# ==========================================
+
 @app.route("/teacher")
 @login_required
 @role_required("teacher")
@@ -531,6 +524,10 @@ def teacher_dashboard():
         day_names=["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
     )
 
+
+# ==========================================
+# TEACHER ROSTER MANAGEMENT
+# ==========================================
 
 @app.route("/teacher/roster", methods=["GET", "POST"])
 @login_required
@@ -576,7 +573,7 @@ def teacher_roster():
 
 
 # ==========================================
-# SCHEDULE & QR CODES
+# SCHEDULE QR CODES
 # ==========================================
 
 def get_schedule_scan_url(schedule_id):
@@ -671,6 +668,10 @@ def scan_schedule(schedule_id):
     )
 
 
+# ==========================================
+# ADD CLASS SCHEDULE (SECTION-WIDE CONFLICT CHECKING)
+# ==========================================
+
 @app.route("/schedule/add", methods=["POST"])
 @login_required
 @role_required("teacher")
@@ -736,6 +737,10 @@ def add_schedule():
     return redirect(url_for("teacher_dashboard"))
 
 
+# ==========================================
+# DELETE CLASS SCHEDULE
+# ==========================================
+
 @app.route("/schedule/<int:schedule_id>/delete", methods=["POST"])
 @login_required
 @role_required("teacher")
@@ -756,7 +761,7 @@ def delete_schedule(schedule_id):
 
 
 # ==========================================
-# CHECK IN / OUT & PHASE 3 TOOLS
+# CHECK IN AND CHECK OUT
 # ==========================================
 
 def attendance_action(schedule_id, action):
@@ -835,6 +840,10 @@ def check_out(schedule_id):
     return attendance_action(schedule_id, "check_out")
 
 
+# ==========================================
+# TEACHER ATTENDANCE RECORDS
+# ==========================================
+
 @app.route("/attendance")
 @login_required
 @role_required("teacher")
@@ -871,6 +880,10 @@ def teacher_attendance():
         selected_date=selected_date
     )
 
+
+# ==========================================
+# PHASE 3 TOOLS
+# ==========================================
 
 @app.route("/teacher/phase3-tools")
 @login_required
@@ -931,6 +944,17 @@ def phase3_tools_page():
         stack_size=activity_stack.size(),
         stack_top=activity_stack.peek()
     )
+
+
+# ==========================================
+# RUN APPLICATION
+# ==========================================
+
+with app.app_context():
+    print("DATABASE LOCATION:")
+    print(db.engine.url)
+    print("INSTANCE FOLDER:")
+    print(app.instance_path)
 
 
 if __name__ == "__main__":
