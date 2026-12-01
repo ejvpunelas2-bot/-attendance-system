@@ -152,15 +152,33 @@
 
 
             <label>
-                Day
-                <select name="day_of_week" required>
-                    {% for d in day_names %}
-                        <option value="{{ loop.index0 }}">
-                            {{ d }}
-                        </option>
-                    {% endfor %}
+                Schedule type
+                <select name="schedule_type" id="schedule_type" required onchange="changeScheduleType()">
+                    <option value="weekly">Weekly class (repeats every week)</option>
+                    <option value="specific">One-time class (specific date)</option>
                 </select>
             </label>
+
+            <div id="weekly_schedule_fields">
+                <label>
+                    Class day
+                    <select name="day_of_week" id="day_of_week" required>
+                        {% for d in day_names %}
+                            <option value="{{ loop.index0 }}">{{ d }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <small class="form-help">Weekly classes can only be scheduled from Monday to Saturday. There are no Sunday classes.</small>
+            </div>
+
+            <div id="specific_schedule_fields" style="display: none;">
+                <label>
+                    Class date
+                    <input type="date" name="schedule_date" id="schedule_date" min="{{ now_date }}" disabled>
+                </label>
+                <small class="form-help">Choose the exact date for this class. Sundays are not allowed.</small>
+                <p id="sunday_date_error" style="display:none; color:#b42318; margin:6px 0 0;">Sunday is not a class day. Please choose Monday to Saturday.</p>
+            </div>
 
 
             <div class="time-fields">
@@ -216,7 +234,11 @@
             <article class="schedule-mini">
 
                 <div class="schedule-day">
-                    {{ day_names[s.day_of_week][:3]|upper }}
+                    {% if s.schedule_date %}
+                        {{ s.schedule_date.strftime('%b %d') }}
+                    {% else %}
+                        {{ day_names[s.day_of_week][:3]|upper }}
+                    {% endif %}
                 </div>
 
                 <div class="schedule-info">
@@ -228,9 +250,10 @@
                     </small>
 
                     <small>
-                        {{ s.start_time.strftime('%I:%M %p') }}
-                        –
-                        {{ s.end_time.strftime('%I:%M %p') }}
+                        {% if s.schedule_date %}One-time · {{ s.schedule_date.strftime('%A, %B %d, %Y') }}{% else %}Every {{ day_names[s.day_of_week] }}{% endif %}
+                    </small>
+                    <small>
+                        {{ s.start_time.strftime('%I:%M %p') }} – {{ s.end_time.strftime('%I:%M %p') }}
                     </small>
 
                     {% if s.teacher_id == session['user_id'] %}
@@ -278,6 +301,50 @@
 
 {% block scripts %}
 <script>
+
+function changeScheduleType() {
+    const type = document.getElementById('schedule_type').value;
+    const weeklyFields = document.getElementById('weekly_schedule_fields');
+    const specificFields = document.getElementById('specific_schedule_fields');
+    const daySelect = document.getElementById('day_of_week');
+    const dateInput = document.getElementById('schedule_date');
+
+    const weekly = type === 'weekly';
+    weeklyFields.style.display = weekly ? 'block' : 'none';
+    specificFields.style.display = weekly ? 'none' : 'block';
+    daySelect.disabled = !weekly;
+    daySelect.required = weekly;
+    dateInput.disabled = weekly;
+    dateInput.required = !weekly;
+}
+
+function validateSelectedDate() {
+    const dateInput = document.getElementById('schedule_date');
+    const error = document.getElementById('sunday_date_error');
+    if (!dateInput.value) {
+        error.style.display = 'none';
+        dateInput.setCustomValidity('');
+        return true;
+    }
+    const selected = new Date(dateInput.value + 'T12:00:00');
+    const isSunday = selected.getDay() === 0;
+    error.style.display = isSunday ? 'block' : 'none';
+    dateInput.setCustomValidity(isSunday ? 'Sunday is not a class day. Please choose Monday to Saturday.' : '');
+    return !isSunday;
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+    changeScheduleType();
+    const dateInput = document.getElementById('schedule_date');
+    dateInput.addEventListener('change', validateSelectedDate);
+    document.querySelector('.compact-form').addEventListener('submit', function (event) {
+        if (document.getElementById('schedule_type').value === 'specific' && !validateSelectedDate()) {
+            event.preventDefault();
+            dateInput.reportValidity();
+        }
+    });
+});
+
 function switchFloor(floorNum) {
     document.querySelectorAll('.floor-map').forEach(map => map.style.display = 'none');
     document.querySelectorAll('.floor-btn').forEach(btn => btn.classList.remove('active'));

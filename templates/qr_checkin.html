@@ -9,7 +9,7 @@
     <p>Hello, {{ student.username }}.</p>
     <p><strong>Section:</strong> {{ schedule.section }}</p>
     <p><strong>Room:</strong> {{ schedule.room or 'Room not set' }}</p>
-    <p><strong>Day:</strong> {{ ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][schedule.day_of_week] }}</p>
+    <p><strong>Schedule:</strong> {% if schedule.schedule_date %}One-time class on {{ schedule.schedule_date.strftime('%A, %B %d, %Y') }}{% else %}Every {{ ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][schedule.day_of_week] }}{% endif %}</p>
     <p><strong>Time:</strong> {{ schedule.start_time.strftime('%I:%M %p') }} - {{ schedule.end_time.strftime('%I:%M %p') }}</p>
 
     {% if record and record.check_out_time %}
