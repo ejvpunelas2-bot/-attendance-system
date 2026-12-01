@@ -100,7 +100,6 @@ class Schedule(db.Model):
     section = db.Column(db.String(80), nullable=False)
     room = db.Column(db.String(80), default="")
     day_of_week = db.Column(db.Integer, nullable=False)
-    class_date = db.Column(db.Date, nullable=True)  # None means weekly recurring schedule
     start_time = db.Column(db.Time, nullable=False)
     end_time = db.Column(db.Time, nullable=False)
     grace_minutes = db.Column(db.Integer, default=15)
@@ -170,24 +169,6 @@ class Notice(db.Model):
 
 with app.app_context():
     db.create_all()
-    # Safe migration for existing SQLite/PostgreSQL databases.
-    try:
-        columns = [column["name"] for column in db.inspect(db.engine).get_columns("schedule")]
-        if "class_date" not in columns:
-            db.session.execute(db.text("ALTER TABLE schedule ADD COLUMN class_date DATE"))
-            db.session.commit()
-    except Exception:
-        db.session.rollback()
-
-
-def schedule_is_on_date(schedule, target_date):
-    # The school has no classes on Sundays, including older saved schedules.
-    if target_date.weekday() == 6:
-        return False
-    if schedule.class_date:
-        return schedule.class_date == target_date
-    return schedule.day_of_week == target_date.weekday()
-
 
 
 # ==========================================
@@ -455,11 +436,10 @@ def student_dashboard():
     if enrollment and enrollment.status != "Active":
         flash(f"Your enrollment status is currently marked as: {enrollment.status}.", "error")
 
-    schedules = [
-        sch for sch in Schedule.query.filter_by(section=student.section).all()
-        if schedule_is_on_date(sch, now.date())
-    ]
-    schedules.sort(key=lambda sch: sch.start_time)
+    schedules = Schedule.query.filter_by(
+        section=student.section,
+        day_of_week=now.weekday()
+    ).order_by(Schedule.start_time).all()
 
     sessions = []
     for sch in schedules:
@@ -516,7 +496,7 @@ def teacher_dashboard():
     ).order_by(Schedule.day_of_week, Schedule.start_time).all()
 
     all_schedules = Schedule.query.order_by(Schedule.day_of_week, Schedule.start_time).all()
-    today = [s for s in schedules if schedule_is_on_date(s, now.date())]
+    today = [s for s in schedules if s.day_of_week == now.weekday()]
 
     stats = {"present": 0, "late": 0, "absent": 0}
 
@@ -540,7 +520,6 @@ def teacher_dashboard():
         schedules=schedules,
         all_schedules=all_schedules,
         today_schedules=today,
-        now=now,
         stats=stats,
         day_names=["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
     )
@@ -671,7 +650,7 @@ def scan_schedule(schedule_id):
     start = datetime.combine(now.date(), sch.start_time)
     end = datetime.combine(now.date(), sch.end_time)
     can_check_in = (
-        schedule_is_on_date(sch, now.date())
+        sch.day_of_week == now.weekday()
         and start - timedelta(minutes=10) <= now <= end
         and (not record or not record.check_in_time)
     )
@@ -685,7 +664,7 @@ def scan_schedule(schedule_id):
         now=now,
         can_check_in=can_check_in,
         can_check_out=can_check_out,
-        is_today=schedule_is_on_date(sch, now.date())
+        is_today=(sch.day_of_week == now.weekday())
     )
 
 
@@ -701,64 +680,59 @@ def add_schedule():
         subject = request.form.get("subject", "").strip()
         section = request.form.get("section", "").strip()
         room = request.form.get("room", "").strip()
-        schedule_type = request.form.get("schedule_type", "weekly")
+
+        day = int(request.form.get("day_of_week", ""))
         start = time.fromisoformat(request.form.get("start_time", ""))
         end = time.fromisoformat(request.form.get("end_time", ""))
 
         valid_sections = {
-            f"{c} {y}-{s}" for c in ("BTLED", "BSENT", "BSIT")
-            for y in range(1, 5) for s in range(1, 4)
+            f"{c} {y}-{s}"
+            for c in ("BTLED", "BSENT", "BSIT")
+            for y in range(1, 5)
+            for s in range(1, 4)
         }
-        class_date = None
-        if schedule_type == "specific":
-            class_date = date.fromisoformat(request.form.get("class_date", ""))
-            day = class_date.weekday()
-        else:
-            day = int(request.form.get("day_of_week", ""))
 
-        if (not subject or section not in valid_sections or day not in range(6)
-                or end <= start or not room):
-            raise ValueError("Check the subject, section, room, date/day, and time. Sunday has no classes.")
-        if class_date and class_date < local_now().date():
-            raise ValueError("Please choose today or a future date.")
+        if (
+            not subject
+            or section not in valid_sections
+            or day not in range(7)
+            or end <= start
+            or not room
+        ):
+            raise ValueError("Check the subject, section, room, day, and time.")
 
-        # Weekly schedules conflict with other weekly schedules on the same weekday.
-        # A one-time schedule conflicts with weekly classes on its weekday and other
-        # one-time schedules on that exact date.
-        candidates = Schedule.query.filter(
+        conflicting_schedule = Schedule.query.filter(
             Schedule.section == section,
+            Schedule.day_of_week == day,
             Schedule.start_time < end,
             Schedule.end_time > start
-        ).all()
-        conflicting_schedule = None
-        for existing in candidates:
-            if class_date:
-                same_day = (existing.class_date == class_date or
-                            (existing.class_date is None and existing.day_of_week == day))
-            else:
-                same_day = (existing.class_date is None and existing.day_of_week == day)
-            if same_day:
-                conflicting_schedule = existing
-                break
+        ).first()
 
         if conflicting_schedule:
             flash(
-                f"Schedule conflict! Section {section} already has {conflicting_schedule.subject} during this time.",
+                f"Schedule conflict! Section {section} already has a class ({conflicting_schedule.subject}) scheduled during this time slot.",
                 "error"
             )
             return redirect(url_for("teacher_dashboard"))
 
         schedule = Schedule(
-            teacher_id=session["user_id"], subject=subject, section=section,
-            room=room, day_of_week=day, class_date=class_date,
-            start_time=start, end_time=end, grace_minutes=LATE_GRACE_MINUTES
+            teacher_id=session["user_id"],
+            subject=subject,
+            section=section,
+            room=room,
+            day_of_week=day,
+            start_time=start,
+            end_time=end,
+            grace_minutes=LATE_GRACE_MINUTES
         )
+
         db.session.add(schedule)
         db.session.commit()
+
         flash("Class schedule added successfully.", "success")
 
     except (ValueError, TypeError):
-        flash("Could not add schedule. Check all fields and try again. Sunday has no classes.", "error")
+        flash("Could not add schedule. Check all fields and try again.", "error")
 
     return redirect(url_for("teacher_dashboard"))
 
@@ -807,7 +781,7 @@ def attendance_action(schedule_id, action):
 
     now = local_now()
 
-    if not schedule_is_on_date(sch, now.date()):
+    if sch.day_of_week != now.weekday():
         return jsonify({"ok": False, "message": "This class is not scheduled for today."}), 400
 
     start = datetime.combine(now.date(), sch.start_time)
