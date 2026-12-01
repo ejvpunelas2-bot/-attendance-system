@@ -2,6 +2,8 @@ import os
 import math
 import io
 import qrcode
+import secrets
+import hashlib
 from datetime import datetime, date, time, timedelta
 from zoneinfo import ZoneInfo
 from functools import wraps
@@ -15,7 +17,8 @@ from flask import (
     session,
     flash,
     jsonify,
-    send_file
+    send_file,
+    make_response
 )
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -75,6 +78,17 @@ class User(db.Model):
     password = db.Column(db.String(200), nullable=False)
     role = db.Column(db.String(20), nullable=False)
     section = db.Column(db.String(80), default="")
+
+
+class DeviceCooldown(db.Model):
+    """Tracks the last student account used by a browser/device token."""
+    id = db.Column(db.Integer, primary_key=True)
+    device_hash = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    last_user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    cooldown_until = db.Column(db.DateTime, nullable=True)
+    updated_at = db.Column(db.DateTime, nullable=False, default=local_now)
+
+    last_user = db.relationship("User")
 
 
 class StudentEnrollment(db.Model):
@@ -367,30 +381,100 @@ def login():
     if "user_id" in session:
         return redirect(url_for("dashboard"))
 
+    device_token = get_device_token()
+    device_hash = hash_device_token(device_token)
+
     if request.method == "POST":
         user = User.query.filter_by(
             username=request.form.get("username", "").strip()
         ).first()
 
         if user and check_password_hash(user.password, request.form.get("password", "")):
+            device_record = DeviceCooldown.query.filter_by(
+                device_hash=device_hash
+            ).first()
+
+            # Student account switching is blocked for 30 minutes.
+            # The same student can always sign back in on this device.
+            if user.role == "student" and device_record:
+                seconds_left = remaining_cooldown_seconds(device_record)
+                if seconds_left > 0 and device_record.last_user_id != user.id:
+                    minutes_left = (seconds_left + 59) // 60
+                    message = (
+                        "This device recently used another student account. "
+                        f"Please wait {minutes_left} minute(s) before switching accounts."
+                    )
+                    response = make_response(render_template(
+                        "login.html",
+                        message=message,
+                        cooldown_remaining=seconds_left
+                    ))
+                    return attach_device_cookie(response, device_token)
+
             session.clear()
             session.update(
                 user_id=user.id,
                 username=user.username,
                 role=user.role
             )
+
+            if user.role == "student":
+                if not device_record:
+                    device_record = DeviceCooldown(
+                        device_hash=device_hash,
+                        last_user_id=user.id,
+                        cooldown_until=None
+                    )
+                    db.session.add(device_record)
+                elif remaining_cooldown_seconds(device_record) == 0:
+                    device_record.last_user_id = user.id
+                    device_record.cooldown_until = None
+                    device_record.updated_at = local_now()
+                db.session.commit()
+
             next_url = session.pop("next_after_login", None)
             if next_url and next_url.startswith("/") and not next_url.startswith("//"):
-                return redirect(next_url)
-            return redirect(url_for("dashboard"))
+                response = make_response(redirect(next_url))
+            else:
+                response = make_response(redirect(url_for("dashboard")))
+            return attach_device_cookie(response, device_token)
 
-        return render_template("login.html", message="Incorrect username or password.")
+        response = make_response(render_template(
+            "login.html",
+            message="Incorrect username or password.",
+            cooldown_remaining=0
+        ))
+        return attach_device_cookie(response, device_token)
 
-    return render_template("login.html", message="")
+    response = make_response(render_template(
+        "login.html",
+        message="",
+        cooldown_remaining=0
+    ))
+    return attach_device_cookie(response, device_token)
 
 
 @app.route("/logout")
 def logout():
+    # Start cooldown only on explicit student logout.
+    if session.get("role") == "student" and session.get("user_id"):
+        token = request.cookies.get(DEVICE_COOKIE_NAME)
+        if token:
+            device_record = get_device_cooldown(token)
+            if not device_record:
+                device_record = DeviceCooldown(
+                    device_hash=hash_device_token(token),
+                    last_user_id=session["user_id"]
+                )
+                db.session.add(device_record)
+
+            device_record.last_user_id = session["user_id"]
+            device_record.cooldown_until = (
+                local_now() + timedelta(minutes=ACCOUNT_SWITCH_COOLDOWN_MINUTES)
+            )
+            device_record.updated_at = local_now()
+            db.session.commit()
+
     session.clear()
     return redirect(url_for("home"))
 

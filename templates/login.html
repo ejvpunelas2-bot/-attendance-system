@@ -1,3 +1,4 @@
+
 {% extends "base.html" %}
 
 {% block title %}Sign in | Campus Classroom{% endblock %}
@@ -35,6 +36,52 @@
         {% if message %}
             <div class="flash error">
                 {{ message }}
+            </div>
+        {% endif %}
+
+        {% if cooldown_remaining and cooldown_remaining > 0 %}
+            <div id="cooldown-box"
+                 style="
+                    margin: 18px 0;
+                    padding: 18px;
+                    border-radius: 12px;
+                    background: #fff1f0;
+                    border: 1px solid #e8b7b2;
+                    text-align: center;
+                 ">
+
+                <div style="font-size: 28px; margin-bottom: 8px;">
+                    🔒
+                </div>
+
+                <h3 style="margin: 0 0 8px; color: #a83232;">
+                    Account Switching Blocked
+                </h3>
+
+                <p style="margin-bottom: 12px; font-size: 14px;">
+                    Another student account was recently used on this
+                    device. Please wait before switching accounts.
+                </p>
+
+                <div id="cooldown-timer"
+                     style="
+                        font-size: 34px;
+                        font-weight: bold;
+                        color: #a83232;
+                        letter-spacing: 2px;
+                     ">
+                    30:00
+                </div>
+
+                <small style="color: #765454;">
+                    Time remaining
+                </small>
+
+                <p id="cooldown-finished"
+                   style="display: none; margin-top: 12px;">
+                    Cooldown finished! You may now try logging in again.
+                    Please refresh this page.
+                </p>
             </div>
         {% endif %}
 
@@ -77,4 +124,45 @@
         </p>
     </div>
 </section>
+
+{% if cooldown_remaining and cooldown_remaining > 0 %}
+<script>
+    let remainingSeconds = Number(
+        {{ cooldown_remaining | int }}
+    );
+
+    const timer = document.getElementById("cooldown-timer");
+    const finishedMessage = document.getElementById("cooldown-finished");
+
+    function updateCooldown() {
+        if (remainingSeconds <= 0) {
+            timer.textContent = "00:00";
+            finishedMessage.style.display = "block";
+            return;
+        }
+
+        const minutes = Math.floor(remainingSeconds / 60);
+        const seconds = remainingSeconds % 60;
+
+        timer.textContent =
+            String(minutes).padStart(2, "0") + ":" +
+            String(seconds).padStart(2, "0");
+
+        remainingSeconds--;
+    }
+
+    updateCooldown();
+
+    const cooldownInterval = setInterval(function () {
+        if (remainingSeconds <= 0) {
+            clearInterval(cooldownInterval);
+            updateCooldown();
+            return;
+        }
+
+        updateCooldown();
+    }, 1000);
+</script>
+{% endif %}
+
 {% endblock %}
