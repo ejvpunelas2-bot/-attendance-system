@@ -65,7 +65,7 @@ app.config["SQLALCHEMY_DATABASE_URI"] = database_url
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 db = SQLAlchemy(app)
-
+ADMIN_CODE = os.environ.get("ADMIN_CODE", "ADMIN2026")
 TEACHER_CODE = os.environ.get("TEACHER_CODE", "TEACHER2026")
 LATE_GRACE_MINUTES = 15
 
@@ -354,7 +354,45 @@ def get_or_create_record(student, schedule, day=None):
 
     return record
 
+@app.route("/admin")
+@login_required
+@role_required("admin")
+def admin_dashboard():
+    users = User.query.order_by(User.role, User.username).all()
+    total_users = User.query.count()
+    total_schedules = Schedule.query.count()
+    total_attendance = Attendance.query.count()
 
+    return render_template(
+        "admin_dashboard.html",
+        users=users,
+        total_users=total_users,
+        total_schedules=total_schedules,
+        total_attendance=total_attendance
+    )
+
+
+@app.route("/admin/user/<int:user_id>/delete", methods=["POST"])
+@login_required
+@role_required("admin")
+def admin_delete_user(user_id):
+    user_to_delete = db.session.get(User, user_id)
+    if not user_to_delete:
+        flash("User not found.", "error")
+        return redirect(url_for("admin_dashboard"))
+    
+    if user_to_delete.id == session["user_id"]:
+        flash("You cannot delete your own active admin account.", "error")
+        return redirect(url_for("admin_dashboard"))
+
+    Attendance.query.filter_by(user_id=user_to_delete.id).delete()
+    StudentEnrollment.query.filter_by(user_id=user_to_delete.id).delete()
+    Schedule.query.filter_by(teacher_id=user_to_delete.id).delete()
+    
+    db.session.delete(user_to_delete)
+    db.session.commit()
+    flash(f"User '{user_to_delete.username}' has been deleted.", "success")
+    return redirect(url_for("admin_dashboard"))
 # ==========================================
 # HOME
 # ==========================================
@@ -404,6 +442,12 @@ def register():
             message = "Please select a valid course, year, and section."
         elif User.query.filter_by(username=username).first():
             message = "Username already exists."
+        elif role not in ("student", "teacher", "admin"):
+            message = "Invalid account type."
+        elif role == "teacher" and code != TEACHER_CODE:
+            message = "Invalid teacher authorization code."
+        elif role == "admin" and code != ADMIN_CODE:
+            message = "Invalid admin authorization code."
 
         if message:
             return render_template("register.html", message=message)
@@ -583,6 +627,8 @@ def settings():
 @app.route("/dashboard")
 @login_required
 def dashboard():
+    if session["role"] == "admin":
+        return redirect(url_for("admin_dashboard"))
     if session["role"] == "teacher":
         return redirect(url_for("teacher_dashboard"))
     return redirect(url_for("student_dashboard"))
