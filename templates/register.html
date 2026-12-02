@@ -19,7 +19,7 @@
 
         <div class="aside-quote">
             One place for the things that keep you on track.
-            <small>STUDENT OR TEACHER</small>
+            <small>STUDENT, TEACHER, OR ADMIN</small>
         </div>
     </div>
 
@@ -45,6 +45,7 @@
                 <select name="role" id="role" required>
                     <option value="student">Student</option>
                     <option value="teacher">Teacher</option>
+                    <option value="admin">Administrator</option>
                 </select>
             </label>
 
@@ -113,17 +114,17 @@
                 </label>
             </div>
 
-            <div id="teacher-fields" hidden>
+            <div id="auth-code-fields" hidden>
                 <label>
-                    Teacher authorization code
+                    <span id="auth-code-label">Teacher authorization code</span>
                     <input
                         name="teacher_code"
                         id="teacher_code"
-                        placeholder="Enter the code provided by admin"
+                        placeholder="Enter authorization code"
                     >
                 </label>
 
-                <p class="help-text">
+                <p class="help-text" id="auth-code-help">
                     Ask your project administrator for the teacher code.
                 </p>
             </div>
@@ -145,18 +146,29 @@
 <script>
     const roleSelect = document.getElementById('role');
     const studentFields = document.getElementById('student-fields');
-    const teacherFields = document.getElementById('teacher-fields');
+    const authCodeFields = document.getElementById('auth-code-fields');
+    const authCodeLabel = document.getElementById('auth-code-label');
+    const authCodeHelp = document.getElementById('auth-code-help');
     const sectionSelect = document.getElementById('section');
     const teacherCode = document.getElementById('teacher_code');
 
     function updateRole() {
-        const teacher = roleSelect.value === 'teacher';
+        const role = roleSelect.value;
+        const isStaff = (role === 'teacher' || role === 'admin');
 
-        studentFields.hidden = teacher;
-        teacherFields.hidden = !teacher;
+        studentFields.hidden = isStaff;
+        authCodeFields.hidden = !isStaff;
 
-        sectionSelect.required = !teacher;
-        teacherCode.required = teacher;
+        sectionSelect.required = !isStaff;
+        teacherCode.required = isStaff;
+
+        if (role === 'admin') {
+            authCodeLabel.textContent = 'Admin authorization code';
+            authCodeHelp.textContent = 'Enter the secret admin authorization code.';
+        } else if (role === 'teacher') {
+            authCodeLabel.textContent = 'Teacher authorization code';
+            authCodeHelp.textContent = 'Ask your project administrator for the teacher code.';
+        }
     }
 
     roleSelect.addEventListener('change', updateRole);
