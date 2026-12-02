@@ -590,6 +590,13 @@ def dashboard():
 @role_required("student")
 def student_dashboard():
     student = db.session.get(User, session["user_id"])
+    
+    # SAFETY CHECK: Prevent crash if the user session points to a deleted account or reset DB
+    if not student:
+        session.clear()
+        flash("Your session has expired or the database was reset. Please log in again.", "error")
+        return redirect(url_for("login"))
+
     now = local_now()
 
     enrollment = StudentEnrollment.query.filter_by(user_id=student.id, section=student.section).first()
