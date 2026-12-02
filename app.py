@@ -347,7 +347,7 @@ def get_or_create_record(student, schedule, day=None):
             user_id=student.id,
             schedule_id=schedule.id,
             attendance_date=day,
-            status="Absent"
+            status="Pending"  # Changed from "Absent" to "Pending"
         )
         db.session.add(record)
         db.session.flush()
@@ -649,6 +649,14 @@ def student_dashboard():
     records = Attendance.query.filter_by(
         user_id=student.id
     ).order_by(Attendance.attendance_date.desc()).limit(30).all()
+
+    # Automatically mark "Pending" records as "Absent" only AFTER class time passes
+    for rec in records:
+        if rec.status == "Pending" and not rec.check_in_time:
+            grace_end = datetime.combine(rec.attendance_date, rec.schedule.start_time) + timedelta(minutes=LATE_GRACE_MINUTES)
+            if now > grace_end:
+                rec.status = "Absent"
+    db.session.commit()
 
     return render_template(
         "student_dashboard.html",
