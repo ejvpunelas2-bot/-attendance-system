@@ -683,16 +683,25 @@ def teacher_dashboard():
 
     for sch in today:
         active_enrollments = StudentEnrollment.query.filter_by(section=sch.section, status="Active").all()
+        class_start_dt = datetime.combine(now.date(), sch.start_time)
+        grace_dt = class_start_dt + timedelta(minutes=LATE_GRACE_MINUTES)
+
         for enr in active_enrollments:
             student = enr.student
             rec = get_or_create_record(student, sch)
-            if (
-                not rec.check_in_time
-                and now > datetime.combine(now.date(), sch.start_time) + timedelta(minutes=LATE_GRACE_MINUTES)
-            ):
+            
+            # Only update status to Absent if the class grace period has passed
+            if not rec.check_in_time and now > grace_dt:
                 rec.status = "Absent"
-            if rec.status.lower() in stats:
-                stats[rec.status.lower()] += 1
+
+            # Tally stats only if checked in OR if the class grace period has passed
+            if rec.check_in_time:
+                status_key = rec.status.lower()
+                if status_key in stats:
+                    stats[status_key] += 1
+            elif now > grace_dt:
+                stats["absent"] += 1
+            # If class time hasn't arrived or is within grace period, do not count as absent yet
 
     db.session.commit()
 
