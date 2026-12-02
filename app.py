@@ -65,7 +65,7 @@ app.config["SQLALCHEMY_DATABASE_URI"] = database_url
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 db = SQLAlchemy(app)
-ADMIN_CODE = os.environ.get("ADMIN_CODE", "ADMIN2026")
+
 TEACHER_CODE = os.environ.get("TEACHER_CODE", "TEACHER2026")
 LATE_GRACE_MINUTES = 15
 
@@ -176,6 +176,7 @@ class Schedule(db.Model):
     section = db.Column(db.String(80), nullable=False)
     room = db.Column(db.String(80), default="")
     day_of_week = db.Column(db.Integer, nullable=False)
+    # NULL means a recurring weekly schedule; a date means one-time schedule.
     schedule_date = db.Column(db.Date, nullable=True)
     start_time = db.Column(db.Time, nullable=False)
     end_time = db.Column(db.Time, nullable=False)
@@ -203,7 +204,7 @@ class Attendance(db.Model):
     )
     check_in_time = db.Column(db.DateTime)
     check_out_time = db.Column(db.DateTime)
-    status = db.Column(db.String(30), default="Pending")
+    status = db.Column(db.String(30), default="Absent")
 
     student = db.relationship("User", backref="attendance_records")
     schedule = db.relationship("Schedule", backref="attendance_records")
@@ -247,6 +248,8 @@ class Notice(db.Model):
 with app.app_context():
     db.create_all()
 
+    # Add the new column to existing SQLite/PostgreSQL databases without
+    # deleting attendance records or recreating the database.
     schedule_columns = {
         column["name"]
         for column in db.inspect(db.engine).get_columns("schedule")
@@ -344,7 +347,7 @@ def get_or_create_record(student, schedule, day=None):
             user_id=student.id,
             schedule_id=schedule.id,
             attendance_date=day,
-            status="Pending"
+            status="Pending"  # Changed from "Absent" to "Pending"
         )
         db.session.add(record)
         db.session.flush()
@@ -377,7 +380,7 @@ def register():
         password = request.form.get("password", "")
         role = request.form.get("role", "student")
         section = request.form.get("section", "").strip()
-        code = request.form.get("teacher_code", "").strip()
+        code = request.form.get("teacher_code", "")
 
         valid_sections = {
             f"{c} {y}-{s}"
@@ -393,12 +396,10 @@ def register():
             message = "Username and password are required."
         elif pwd_error:
             message = pwd_error
-        elif role not in ("student", "teacher", "admin"):
+        elif role not in ("student", "teacher"):
             message = "Invalid account type."
         elif role == "teacher" and code != TEACHER_CODE:
             message = "Invalid teacher authorization code."
-        elif role == "admin" and code != ADMIN_CODE:
-            message = "Invalid admin authorization code."
         elif role == "student" and section not in valid_sections:
             message = "Please select a valid course, year, and section."
         elif User.query.filter_by(username=username).first():
@@ -454,6 +455,8 @@ def login():
                 device_hash=device_hash
             ).first()
 
+            # Student account switching is blocked for 30 minutes.
+            # The same student can always sign back in on this device.
             if user.role == "student" and device_record:
                 seconds_left = remaining_cooldown_seconds(device_record)
                 if seconds_left > 0 and device_record.last_user_id != user.id:
@@ -514,6 +517,7 @@ def login():
 
 @app.route("/logout")
 def logout():
+    # Start cooldown only on explicit student logout.
     if session.get("role") == "student" and session.get("user_id"):
         token = request.cookies.get(DEVICE_COOKIE_NAME)
         if token:
@@ -579,56 +583,9 @@ def settings():
 @app.route("/dashboard")
 @login_required
 def dashboard():
-    if session["role"] == "admin":
-        return redirect(url_for("admin_dashboard"))
     if session["role"] == "teacher":
         return redirect(url_for("teacher_dashboard"))
     return redirect(url_for("student_dashboard"))
-
-
-# ==========================================
-# ADMIN DASHBOARD & MANAGEMENT
-# ==========================================
-
-@app.route("/admin")
-@login_required
-@role_required("admin")
-def admin_dashboard():
-    users = User.query.order_by(User.role, User.username).all()
-    total_users = User.query.count()
-    total_schedules = Schedule.query.count()
-    total_attendance = Attendance.query.count()
-
-    return render_template(
-        "admin_dashboard.html",
-        users=users,
-        total_users=total_users,
-        total_schedules=total_schedules,
-        total_attendance=total_attendance
-    )
-
-
-@app.route("/admin/user/<int:user_id>/delete", methods=["POST"])
-@login_required
-@role_required("admin")
-def admin_delete_user(user_id):
-    user_to_delete = db.session.get(User, user_id)
-    if not user_to_delete:
-        flash("User not found.", "error")
-        return redirect(url_for("admin_dashboard"))
-    
-    if user_to_delete.id == session["user_id"]:
-        flash("You cannot delete your own active admin account.", "error")
-        return redirect(url_for("admin_dashboard"))
-
-    Attendance.query.filter_by(user_id=user_to_delete.id).delete()
-    StudentEnrollment.query.filter_by(user_id=user_to_delete.id).delete()
-    Schedule.query.filter_by(teacher_id=user_to_delete.id).delete()
-    
-    db.session.delete(user_to_delete)
-    db.session.commit()
-    flash(f"User '{user_to_delete.username}' has been deleted.", "success")
-    return redirect(url_for("admin_dashboard"))
 
 
 # ==========================================
@@ -641,6 +598,7 @@ def admin_delete_user(user_id):
 def student_dashboard():
     student = db.session.get(User, session["user_id"])
     
+    # SAFETY CHECK: Prevent crash if the user session points to a deleted account or reset DB
     if not student:
         session.clear()
         flash("Your session has expired or the database was reset. Please log in again.", "error")
@@ -692,6 +650,7 @@ def student_dashboard():
         user_id=student.id
     ).order_by(Attendance.attendance_date.desc()).limit(30).all()
 
+    # Automatically mark "Pending" records as "Absent" only AFTER class time passes
     for rec in records:
         if rec.status == "Pending" and not rec.check_in_time:
             grace_end = datetime.combine(rec.attendance_date, rec.schedule.start_time) + timedelta(minutes=LATE_GRACE_MINUTES)
@@ -739,15 +698,18 @@ def teacher_dashboard():
             student = enr.student
             rec = get_or_create_record(student, sch)
             
+            # Only update status to Absent if the class grace period has passed
             if not rec.check_in_time and now > grace_dt:
                 rec.status = "Absent"
 
+            # Tally stats only if checked in OR if the class grace period has passed
             if rec.check_in_time:
                 status_key = rec.status.lower()
                 if status_key in stats:
                     stats[status_key] += 1
             elif now > grace_dt:
                 stats["absent"] += 1
+            # If class time hasn't arrived or is within grace period, do not count as absent yet
 
     db.session.commit()
 
@@ -907,7 +869,7 @@ def scan_schedule(schedule_id):
 
 
 # ==========================================
-# ADD CLASS SCHEDULE
+# ADD CLASS SCHEDULE (SECTION-WIDE CONFLICT CHECKING)
 # ==========================================
 
 @app.route("/schedule/add", methods=["POST"])
@@ -950,6 +912,9 @@ def add_schedule():
         if not subject or section not in valid_sections or end <= start or not room:
             raise ValueError("Check the subject, section, room, date, and time.")
 
+        # A one-time schedule conflicts with another one-time schedule on the
+        # same date, or a weekly schedule that falls on that weekday.
+        # A weekly schedule is checked against every schedule on that weekday.
         candidates = Schedule.query.filter(
             Schedule.section == section,
             Schedule.day_of_week == day,
@@ -960,6 +925,9 @@ def add_schedule():
         conflicting_schedule = None
         for existing in candidates:
             if selected_date is None:
+                # Ignore one-time classes that already happened. A weekly
+                # class conflicts with recurring classes and future one-time
+                # classes on the same weekday.
                 if existing.schedule_date and existing.schedule_date < local_now().date():
                     continue
                 conflicting_schedule = existing
@@ -1142,7 +1110,7 @@ def teacher_attendance():
                 "student": student,
                 "schedule": sch,
                 "record": rec,
-                "status": rec.status if rec else "Pending"
+                "status": rec.status if rec else "Absent"
             })
 
     return render_template(
@@ -1187,7 +1155,7 @@ def phase3_tools_page():
                 "student": student,
                 "schedule": sch,
                 "record": attendance,
-                "status": attendance.status if attendance else "Pending"
+                "status": attendance.status if attendance else "Absent"
             })
 
     filtered_records = linear_search(records, keyword)
