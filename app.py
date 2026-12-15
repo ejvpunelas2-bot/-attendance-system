@@ -1,6 +1,7 @@
 import os
 import math
 import io
+import csv
 import qrcode
 import secrets
 import hashlib
@@ -18,7 +19,8 @@ from flask import (
     flash,
     jsonify,
     send_file,
-    make_response
+    make_response,
+    Response
 )
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -96,7 +98,6 @@ class DeviceCooldown(db.Model):
     updated_at = db.Column(db.DateTime, nullable=False, default=local_now)
 
     last_user = db.relationship("User")
-
 
 
 # ==========================================
@@ -347,7 +348,7 @@ def get_or_create_record(student, schedule, day=None):
             user_id=student.id,
             schedule_id=schedule.id,
             attendance_date=day,
-            status="Pending"  # Changed from "Absent" to "Pending"
+            status="Pending"
         )
         db.session.add(record)
         db.session.flush()
@@ -455,8 +456,6 @@ def login():
                 device_hash=device_hash
             ).first()
 
-            # Student account switching is blocked for 30 minutes.
-            # The same student can always sign back in on this device.
             if user.role == "student" and device_record:
                 seconds_left = remaining_cooldown_seconds(device_record)
                 if seconds_left > 0 and device_record.last_user_id != user.id:
@@ -517,7 +516,6 @@ def login():
 
 @app.route("/logout")
 def logout():
-    # Start cooldown only on explicit student logout.
     if session.get("role") == "student" and session.get("user_id"):
         token = request.cookies.get(DEVICE_COOKIE_NAME)
         if token:
@@ -548,12 +546,12 @@ def logout():
 @login_required
 def settings():
     user = db.session.get(User, session["user_id"])
-    
+
     if request.method == "POST":
         current_password = request.form.get("current_password", "")
         new_password = request.form.get("new_password", "")
         confirm_password = request.form.get("confirm_password", "")
-        
+
         pwd_error = validate_password(new_password)
 
         message = ""
@@ -563,16 +561,16 @@ def settings():
             message = pwd_error
         elif new_password != confirm_password:
             message = "New passwords do not match."
-            
+
         if message:
             flash(message, "error")
             return render_template("settings.html", user=user)
-            
+
         user.password = generate_password_hash(new_password)
         db.session.commit()
         flash("Password updated successfully.", "success")
         return redirect(url_for("settings"))
-        
+
     return render_template("settings.html", user=user)
 
 
@@ -597,8 +595,7 @@ def dashboard():
 @role_required("student")
 def student_dashboard():
     student = db.session.get(User, session["user_id"])
-    
-    # SAFETY CHECK: Prevent crash if the user session points to a deleted account or reset DB
+
     if not student:
         session.clear()
         flash("Your session has expired or the database was reset. Please log in again.", "error")
@@ -650,7 +647,6 @@ def student_dashboard():
         user_id=student.id
     ).order_by(Attendance.attendance_date.desc()).limit(30).all()
 
-    # Automatically mark "Pending" records as "Absent" only AFTER class time passes
     for rec in records:
         if rec.status == "Pending" and not rec.check_in_time:
             grace_end = datetime.combine(rec.attendance_date, rec.schedule.start_time) + timedelta(minutes=LATE_GRACE_MINUTES)
@@ -697,19 +693,16 @@ def teacher_dashboard():
         for enr in active_enrollments:
             student = enr.student
             rec = get_or_create_record(student, sch)
-            
-            # Only update status to Absent if the class grace period has passed
+
             if not rec.check_in_time and now > grace_dt:
                 rec.status = "Absent"
 
-            # Tally stats only if checked in OR if the class grace period has passed
             if rec.check_in_time:
                 status_key = rec.status.lower()
                 if status_key in stats:
                     stats[status_key] += 1
             elif now > grace_dt:
                 stats["absent"] += 1
-            # If class time hasn't arrived or is within grace period, do not count as absent yet
 
     db.session.commit()
 
@@ -912,9 +905,6 @@ def add_schedule():
         if not subject or section not in valid_sections or end <= start or not room:
             raise ValueError("Check the subject, section, room, date, and time.")
 
-        # A one-time schedule conflicts with another one-time schedule on the
-        # same date, or a weekly schedule that falls on that weekday.
-        # A weekly schedule is checked against every schedule on that weekday.
         candidates = Schedule.query.filter(
             Schedule.section == section,
             Schedule.day_of_week == day,
@@ -925,9 +915,6 @@ def add_schedule():
         conflicting_schedule = None
         for existing in candidates:
             if selected_date is None:
-                # Ignore one-time classes that already happened. A weekly
-                # class conflicts with recurring classes and future one-time
-                # classes on the same weekday.
                 if existing.schedule_date and existing.schedule_date < local_now().date():
                     continue
                 conflicting_schedule = existing
@@ -1006,7 +993,7 @@ def attendance_action(schedule_id, action):
         return jsonify({"ok": False, "message": "Please sign in as a student."}), 401
 
     student = db.session.get(User, session["user_id"])
-    
+
     enrollment = StudentEnrollment.query.filter_by(user_id=student.id, section=student.section).first()
     if enrollment and enrollment.status != "Active":
         return jsonify({"ok": False, "message": f"Cannot check in. Your status is {enrollment.status}."}), 403
@@ -1078,32 +1065,26 @@ def check_out(schedule_id):
 
 
 # ==========================================
-# TEACHER ATTENDANCE RECORDS
+# TEACHER ATTENDANCE RECORDS & CSV EXPORT
 # ==========================================
 
-@app.route("/attendance")
-@login_required
-@role_required("teacher")
-def teacher_attendance():
-    selected_date = date.fromisoformat(
-        request.args.get("date", local_now().date().isoformat())
-    )
-
-    schedules = Schedule.query.filter_by(
-        teacher_id=session["user_id"]
-    ).all()
-
+def build_teacher_attendance_rows(teacher_id, target_date):
+    schedules = Schedule.query.filter_by(teacher_id=teacher_id).all()
     rows = []
+
     for sch in schedules:
-        if not schedule_is_on_date(sch, selected_date):
+        if not schedule_is_on_date(sch, target_date):
             continue
-        active_enrollments = StudentEnrollment.query.filter_by(section=sch.section, status="Active").all()
+        active_enrollments = StudentEnrollment.query.filter_by(
+            section=sch.section,
+            status="Active"
+        ).all()
         for enr in active_enrollments:
             student = enr.student
             rec = Attendance.query.filter_by(
                 user_id=student.id,
                 schedule_id=sch.id,
-                attendance_date=selected_date
+                attendance_date=target_date
             ).first()
 
             rows.append({
@@ -1113,10 +1094,74 @@ def teacher_attendance():
                 "status": rec.status if rec else "Absent"
             })
 
+    return rows
+
+
+def parse_attendance_date(raw_date):
+    if not raw_date:
+        return local_now().date()
+    try:
+        return date.fromisoformat(raw_date)
+    except ValueError:
+        return local_now().date()
+
+
+@app.route("/attendance")
+@login_required
+@role_required("teacher")
+def teacher_attendance():
+    selected_date = parse_attendance_date(request.args.get("date"))
+    rows = build_teacher_attendance_rows(session["user_id"], selected_date)
+
     return render_template(
         "teacher_attendance.html",
         rows=rows,
         selected_date=selected_date
+    )
+
+
+@app.route("/attendance/export.csv")
+@login_required
+@role_required("teacher")
+def export_attendance_csv():
+    selected_date = parse_attendance_date(request.args.get("date"))
+    rows = build_teacher_attendance_rows(session["user_id"], selected_date)
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "Student Username",
+        "Section",
+        "Subject",
+        "Room",
+        "Date",
+        "Check In",
+        "Check Out",
+        "Status"
+    ])
+
+    for row in rows:
+        rec = row["record"]
+        writer.writerow([
+            row["student"].username,
+            row["schedule"].section,
+            row["schedule"].subject,
+            row["schedule"].room or "Not set",
+            selected_date.isoformat(),
+            rec.check_in_time.strftime("%Y-%m-%d %I:%M %p") if rec and rec.check_in_time else "",
+            rec.check_out_time.strftime("%Y-%m-%d %I:%M %p") if rec and rec.check_out_time else "",
+            row["status"]
+        ])
+
+    csv_bytes = ("\ufeff" + output.getvalue()).encode("utf-8")
+    filename = f"attendance_{selected_date.isoformat()}.csv"
+
+    return Response(
+        csv_bytes,
+        mimetype="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"'
+        }
     )
 
 
@@ -1128,36 +1173,11 @@ def teacher_attendance():
 @login_required
 @role_required("teacher")
 def phase3_tools_page():
-    selected_date = date.fromisoformat(
-        request.args.get("date", local_now().date().isoformat())
-    )
+    selected_date = parse_attendance_date(request.args.get("date"))
     keyword = request.args.get("search", "").strip()
     sort_by = request.args.get("sort", "student")
 
-    schedules = Schedule.query.filter_by(
-        teacher_id=session["user_id"]
-    ).all()
-
-    records = []
-    for sch in schedules:
-        if not schedule_is_on_date(sch, selected_date):
-            continue
-        active_enrollments = StudentEnrollment.query.filter_by(section=sch.section, status="Active").all()
-        for enr in active_enrollments:
-            student = enr.student
-            attendance = Attendance.query.filter_by(
-                user_id=student.id,
-                schedule_id=sch.id,
-                attendance_date=selected_date
-            ).first()
-
-            records.append({
-                "student": student,
-                "schedule": sch,
-                "record": attendance,
-                "status": attendance.status if attendance else "Absent"
-            })
-
+    records = build_teacher_attendance_rows(session["user_id"], selected_date)
     filtered_records = linear_search(records, keyword)
 
     sort_functions = {
