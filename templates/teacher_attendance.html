@@ -4,6 +4,10 @@
     Attendance Records | Campus Classroom
 {% endblock %}
 
+{% block topbar_title %}
+    Attendance Records
+{% endblock %}
+
 {% block content %}
 
 <div class="dashboard-heading">
@@ -26,7 +30,7 @@
 
 <section class="content-card">
 
-    <!-- Attendance Date Filter -->
+    <!-- Attendance Date Filter & CSV Export -->
     <form method="GET" class="filter-form">
 
         <label>
@@ -46,6 +50,13 @@
         >
             View records →
         </button>
+
+        <a
+            class="button secondary"
+            href="{{ url_for('export_attendance_csv', date=selected_date.isoformat()) }}"
+        >
+            Export CSV ↓
+        </a>
 
     </form>
 
