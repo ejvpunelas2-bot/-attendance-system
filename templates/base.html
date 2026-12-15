@@ -6,78 +6,159 @@
 
     <title>{% block title %}PUP Campus Classroom{% endblock %}</title>
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='pup_logo.png') }}">
-    <link
-        rel="stylesheet"
-        href="{{ url_for('static', filename='style.css') }}"
-    >
-    
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+
     {% block head %}{% endblock %}
 </head>
 
 <body>
-    <header class="topbar">
-        <a class="brand" href="{{ url_for('home') }}">
-            <img src="{{ url_for('static', filename='pup_logo.png') }}" alt="PUP Logo" class="brand-logo">
+    <div class="app-shell {% if not session.get('user_id') %}guest-shell{% endif %}">
+        {% if session.get('user_id') %}
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+            <div class="sidebar-header">
+                <a class="brand" href="{{ url_for('home') }}">
+                    <img src="{{ url_for('static', filename='pup_logo.png') }}" alt="PUP Logo" class="brand-logo">
+                    <span>
+                        PUPC <b>Classroom</b>
+                        <small>ATTENDANCE SYSTEM</small>
+                    </span>
+                </a>
+                <button type="button" class="sidebar-close" id="sidebarClose" aria-label="Close sidebar">×</button>
+            </div>
 
-            <span>
-                PUPC <b>Classroom</b>
-                <small>ATTENDANCE MADE SIMPLE</small>
-            </span>
-        </a>
+            <div class="sidebar-user">
+                <div class="user-avatar">{{ (session.get('username') or 'U')[0]|upper }}</div>
+                <div class="user-meta">
+                    <strong>{{ session.get('username') }}</strong>
+                    <small>{{ session.get('role')|title }}</small>
+                </div>
+            </div>
 
-        <nav>
-            {% if session.get('user_id') %}
-                <a href="{{ url_for('dashboard') }}">Dashboard</a>
-                <a href="{{ url_for('settings') }}">Settings</a>
+            <nav class="sidebar-nav">
+                <span class="nav-group-label">MENU</span>
+                <a href="{{ url_for('home') }}" class="nav-link {% if request.endpoint == 'home' %}active{% endif %}">
+                    <span class="nav-icon">⌂</span>
+                    <span>Home</span>
+                </a>
+                <a href="{{ url_for('dashboard') }}" class="nav-link {% if request.endpoint in ['dashboard', 'student_dashboard', 'teacher_dashboard'] %}active{% endif %}">
+                    <span class="nav-icon">◫</span>
+                    <span>Dashboard</span>
+                </a>
 
                 {% if session.get('role') == 'teacher' %}
-                    <a href="{{ url_for('teacher_roster') }}">Roster</a>
-                    <a href="{{ url_for('teacher_attendance') }}">Attendance</a>
-                    <a href="{{ url_for('phase3_tools_page') }}">Tools</a>
+                    <span class="nav-group-label">TEACHER TOOLS</span>
+                    <a href="{{ url_for('teacher_roster') }}" class="nav-link {% if request.endpoint == 'teacher_roster' %}active{% endif %}">
+                        <span class="nav-icon">👥</span>
+                        <span>Roster</span>
+                    </a>
+                    <a href="{{ url_for('teacher_attendance') }}" class="nav-link {% if request.endpoint == 'teacher_attendance' %}active{% endif %}">
+                        <span class="nav-icon">✓</span>
+                        <span>Attendance</span>
+                    </a>
+                    <a href="{{ url_for('phase3_tools_page') }}" class="nav-link {% if request.endpoint == 'phase3_tools_page' %}active{% endif %}">
+                        <span class="nav-icon">⚙</span>
+                        <span>Tools</span>
+                    </a>
                 {% endif %}
 
-                <span class="user-chip">
-                    {{ session.get('username') }} ·
-                    {{ session.get('role')|title }}
-                </span>
-
-                <a class="nav-cta" href="{{ url_for('logout') }}">
-                    Sign out
+                <span class="nav-group-label">ACCOUNT</span>
+                <a href="{{ url_for('settings') }}" class="nav-link {% if request.endpoint == 'settings' %}active{% endif %}">
+                    <span class="nav-icon">◔</span>
+                    <span>Settings</span>
                 </a>
-            {% else %}
-                <a href="{{ url_for('login') }}">Sign in</a>
+            </nav>
 
-                <a class="nav-cta" href="{{ url_for('register') }}">
-                    Create account
+            <div class="sidebar-footer">
+                <a class="button primary full signout-btn" href="{{ url_for('logout') }}">
+                    <span>Sign out</span>
+                    <span>→</span>
                 </a>
-            {% endif %}
-        </nav>
-    </header>
+            </div>
+        </aside>
 
-    <main class="page">
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                <div class="flash-list">
-                    {% for category, message in messages %}
-                        <div class="flash {{ category }}">
-                            {{ message }}
-                        </div>
-                    {% endfor %}
+        <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+        {% endif %}
+
+        <!-- Main Workspace -->
+        <div class="main-wrapper">
+            <header class="topbar">
+                <div class="topbar-left">
+                    {% if session.get('user_id') %}
+                        <button type="button" class="sidebar-toggle" id="sidebarToggle" aria-label="Toggle sidebar">
+                            ☰
+                        </button>
+                    {% else %}
+                        <a class="brand" href="{{ url_for('home') }}">
+                            <img src="{{ url_for('static', filename='pup_logo.png') }}" alt="PUP Logo" class="brand-logo">
+                            <span>
+                                PUPC <b>Classroom</b>
+                                <small>ATTENDANCE MADE SIMPLE</small>
+                            </span>
+                        </a>
+                    {% endif %}
+                    <span class="topbar-title">{% block topbar_title %}PUP Campus Classroom{% endblock %}</span>
                 </div>
-            {% endif %}
-        {% endwith %}
 
-        {% block content %}{% endblock %}
-    </main>
+                <div class="topbar-right">
+                    {% if session.get('user_id') %}
+                        <span class="user-chip">
+                            {{ session.get('username') }} · {{ session.get('role')|title }}
+                        </span>
+                    {% else %}
+                        <nav class="guest-nav">
+                            <a href="{{ url_for('login') }}">Sign in</a>
+                            <a class="nav-cta" href="{{ url_for('register') }}">Create account</a>
+                        </nav>
+                    {% endif %}
+                </div>
+            </header>
 
-    <footer class="footer">
-        <span>PUP Campus Classroom</span>
-        <span>
-            Polytechnic University of the Philippines · Attendance System
-        </span>
-    </footer>
+            <main class="page">
+                {% with messages = get_flashed_messages(with_categories=true) %}
+                    {% if messages %}
+                        <div class="flash-list">
+                            {% for category, message in messages %}
+                                <div class="flash {{ category }}">
+                                    {{ message }}
+                                </div>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                {% endwith %}
+
+                {% block content %}{% endblock %}
+            </main>
+
+            <footer class="footer">
+                <span>PUP Campus Classroom</span>
+                <span>Polytechnic University of the Philippines · Attendance System</span>
+            </footer>
+        </div>
+    </div>
 
     <script>
+        const sidebar = document.getElementById('sidebar');
+        const sidebarToggle = document.getElementById('sidebarToggle');
+        const sidebarClose = document.getElementById('sidebarClose');
+        const sidebarBackdrop = document.getElementById('sidebarBackdrop');
+
+        function openSidebar() {
+            if (!sidebar) return;
+            sidebar.classList.add('open');
+            if (sidebarBackdrop) sidebarBackdrop.classList.add('active');
+        }
+
+        function closeSidebar() {
+            if (!sidebar) return;
+            sidebar.classList.remove('open');
+            if (sidebarBackdrop) sidebarBackdrop.classList.remove('active');
+        }
+
+        if (sidebarToggle) sidebarToggle.addEventListener('click', openSidebar);
+        if (sidebarClose) sidebarClose.addEventListener('click', closeSidebar);
+        if (sidebarBackdrop) sidebarBackdrop.addEventListener('click', closeSidebar);
+
         document.querySelectorAll('form[data-confirm]').forEach(form => {
             form.addEventListener('submit', e => {
                 if (!confirm(form.dataset.confirm)) {

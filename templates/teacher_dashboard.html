@@ -4,6 +4,10 @@
     Teacher Dashboard | Campus Classroom
 {% endblock %}
 
+{% block topbar_title %}
+    Teacher Dashboard
+{% endblock %}
+
 {% block content %}
 
 <!-- Dashboard Heading -->
@@ -22,10 +26,8 @@
     </div>
 </div>
 
-
 <!-- Attendance Statistics -->
 <div class="stat-grid">
-
     <div class="stat-card">
         <span class="stat-label">PRESENT</span>
         <strong>{{ stats.present }}</strong>
@@ -35,7 +37,7 @@
     <div class="stat-card">
         <span class="stat-label">LATE</span>
         <strong>{{ stats.late }}</strong>
-        <small>Students marked late (>15 mins)</small>
+        <small>Students marked late (&gt;15 mins)</small>
     </div>
 
     <div class="stat-card">
@@ -43,16 +45,13 @@
         <strong>{{ stats.absent }}</strong>
         <small>Students marked absent</small>
     </div>
-
 </div>
-
 
 <!-- Schedule Management & Floor Plan Selector -->
 <div class="two-column">
 
     <!-- Add a Class Schedule -->
     <section class="content-card">
-
         <div class="section-heading">
             <div>
                 <h2>Add a class schedule</h2>
@@ -65,7 +64,6 @@
             action="{{ url_for('add_schedule') }}"
             class="form-stack compact-form"
         >
-
             <label>
                 Subject
                 <input
@@ -75,7 +73,6 @@
                 >
             </label>
 
-
             <label>
                 Course, year, and section
                 <select name="section" required>
@@ -84,17 +81,14 @@
                     {% for course in ['BTLED', 'BSENT', 'BSIT'] %}
                         {% for year in range(1, 5) %}
                             {% for section_number in range(1, 4) %}
-
                                 <option value="{{ course }} {{ year }}-{{ section_number }}">
                                     {{ course }} · Year {{ year }} · Section {{ section_number }}
                                 </option>
-
                             {% endfor %}
                         {% endfor %}
                     {% endfor %}
                 </select>
             </label>
-
 
             <label>
                 Room (Selected from Floor Plan)
@@ -108,7 +102,6 @@
                     style="background: #fbf7f2; font-weight: 700; color: var(--brown);"
                 >
             </label>
-
 
             <!-- PUP Calauan Building Floor Plan Visual Selector -->
             <div class="floor-plan-box">
@@ -150,7 +143,6 @@
                 </div>
             </div>
 
-
             <label>
                 Schedule type
                 <select name="schedule_type" id="schedule_type" required onchange="changeScheduleType()">
@@ -180,43 +172,26 @@
                 <p id="sunday_date_error" style="display:none; color:#b42318; margin:6px 0 0;">Sunday is not a class day. Please choose Monday to Saturday.</p>
             </div>
 
-
             <div class="time-fields">
                 <label>
                     Start time
-                    <input
-                        type="time"
-                        name="start_time"
-                        required
-                    >
+                    <input type="time" name="start_time" required>
                 </label>
 
                 <label>
                     End time
-                    <input
-                        type="time"
-                        name="end_time"
-                        required
-                    >
+                    <input type="time" name="end_time" required>
                 </label>
             </div>
 
-
-            <button
-                class="button primary full"
-                type="submit"
-            >
+            <button class="button primary full" type="submit">
                 Add schedule <span>＋</span>
             </button>
-
         </form>
-
     </section>
-
 
     <!-- Existing Schedules & All Teacher Schedules Overview -->
     <section class="content-card">
-
         <div class="section-heading">
             <div>
                 <h2>School schedule overview</h2>
@@ -228,11 +203,8 @@
             </span>
         </div>
 
-
         {% for s in all_schedules %}
-
             <article class="schedule-mini">
-
                 <div class="schedule-day">
                     {% if s.schedule_date %}
                         {{ s.schedule_date.strftime('%b %d') }}
@@ -242,7 +214,6 @@
                 </div>
 
                 <div class="schedule-info">
-
                     <b>{{ s.subject }} {% if s.teacher_id == session['user_id'] %}(Yours){% endif %}</b>
 
                     <small>
@@ -250,18 +221,21 @@
                     </small>
 
                     <small>
-                        {% if s.schedule_date %}One-time · {{ s.schedule_date.strftime('%A, %B %d, %Y') }}{% else %}Every {{ day_names[s.day_of_week] }}{% endif %}
+                        {% if s.schedule_date %}
+                            One-time · {{ s.schedule_date.strftime('%A, %B %d, %Y') }}
+                        {% else %}
+                            Every {{ day_names[s.day_of_week] }}
+                        {% endif %}
                     </small>
+
                     <small>
                         {{ s.start_time.strftime('%I:%M %p') }} – {{ s.end_time.strftime('%I:%M %p') }}
                     </small>
 
                     {% if s.teacher_id == session['user_id'] %}
-                        <p><a href="{{ url_for('schedule_qr', schedule_id=s.id) }}">Show QR code</a></p>
+                        <a class="schedule-qr-link" href="{{ url_for('schedule_qr', schedule_id=s.id) }}">Show QR code →</a>
                     {% endif %}
-
                 </div>
-
 
                 {% if s.teacher_id == session['user_id'] %}
                     <form
@@ -278,21 +252,14 @@
                         </button>
                     </form>
                 {% endif %}
-
             </article>
-
         {% else %}
-
             <div class="empty-state">
                 <span>▦</span>
-
                 <b>No schedules registered</b>
-
                 <p>Add your first class using the form.</p>
             </div>
-
         {% endfor %}
-
     </section>
 
 </div>
@@ -301,6 +268,21 @@
 
 {% block scripts %}
 <script>
+function switchFloor(floorNum) {
+    [1, 2, 3].forEach(n => {
+        const map = document.getElementById('floor-' + n);
+        if (map) map.style.display = (n === floorNum) ? 'grid' : 'none';
+    });
+
+    document.querySelectorAll('.floor-btn').forEach((btn, idx) => {
+        btn.classList.toggle('active', (idx + 1) === floorNum);
+    });
+}
+
+function selectRoom(roomLabel) {
+    const input = document.getElementById('selected_room_input');
+    if (input) input.value = roomLabel;
+}
 
 function changeScheduleType() {
     const type = document.getElementById('schedule_type').value;
@@ -309,60 +291,29 @@ function changeScheduleType() {
     const daySelect = document.getElementById('day_of_week');
     const dateInput = document.getElementById('schedule_date');
 
-    const weekly = type === 'weekly';
-    weeklyFields.style.display = weekly ? 'block' : 'none';
-    specificFields.style.display = weekly ? 'none' : 'block';
-    daySelect.disabled = !weekly;
-    daySelect.required = weekly;
-    dateInput.disabled = weekly;
-    dateInput.required = !weekly;
-}
-
-function validateSelectedDate() {
-    const dateInput = document.getElementById('schedule_date');
-    const error = document.getElementById('sunday_date_error');
-    if (!dateInput.value) {
-        error.style.display = 'none';
-        dateInput.setCustomValidity('');
-        return true;
+    if (type === 'specific') {
+        weeklyFields.style.display = 'none';
+        specificFields.style.display = 'block';
+        if (daySelect) daySelect.disabled = true;
+        if (dateInput) dateInput.disabled = false;
+    } else {
+        weeklyFields.style.display = 'block';
+        specificFields.style.display = 'none';
+        if (daySelect) daySelect.disabled = false;
+        if (dateInput) dateInput.disabled = true;
     }
-    const selected = new Date(dateInput.value + 'T12:00:00');
-    const isSunday = selected.getDay() === 0;
-    error.style.display = isSunday ? 'block' : 'none';
-    dateInput.setCustomValidity(isSunday ? 'Sunday is not a class day. Please choose Monday to Saturday.' : '');
-    return !isSunday;
 }
 
-document.addEventListener('DOMContentLoaded', function () {
-    changeScheduleType();
-    const dateInput = document.getElementById('schedule_date');
-    dateInput.addEventListener('change', validateSelectedDate);
-    document.querySelector('.compact-form').addEventListener('submit', function (event) {
-        if (document.getElementById('schedule_type').value === 'specific' && !validateSelectedDate()) {
-            event.preventDefault();
-            dateInput.reportValidity();
-        }
+const dateInputEl = document.getElementById('schedule_date');
+const sundayErrEl = document.getElementById('sunday_date_error');
+if (dateInputEl) {
+    dateInputEl.addEventListener('change', () => {
+        if (!dateInputEl.value) return;
+        const chosen = new Date(dateInputEl.value + 'T00:00:00');
+        const isSunday = chosen.getDay() === 0;
+        if (sundayErrEl) sundayErrEl.style.display = isSunday ? 'block' : 'none';
+        if (isSunday) dateInputEl.value = '';
     });
-});
-
-function switchFloor(floorNum) {
-    document.querySelectorAll('.floor-map').forEach(map => map.style.display = 'none');
-    document.querySelectorAll('.floor-btn').forEach(btn => btn.classList.remove('active'));
-
-    document.getElementById('floor-' + floorNum).style.display = 'grid';
-    event.target.classList.add('active');
-}
-
-function selectRoom(roomName) {
-    document.getElementById('selected_room_input').value = roomName;
-    document.querySelectorAll('.room-node').forEach(node => {
-        node.style.borderColor = 'var(--brown2)';
-        node.style.background = '#fffdf9';
-        node.style.color = 'var(--brown)';
-    });
-    event.target.style.borderColor = 'var(--brown)';
-    event.target.style.background = 'var(--brown)';
-    event.target.style.color = '#fff';
 }
 </script>
 {% endblock %}
