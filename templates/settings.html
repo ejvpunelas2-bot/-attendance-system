@@ -233,8 +233,19 @@
             {% endif %}
         </div>
 
-        <form method="POST" class="form-stack">
+        <form method="POST" class="form-stack" autocomplete="off">
             <input type="hidden" name="action" value="security">
+
+            <label>
+                Confirm with current password
+                <input
+                    type="password"
+                    name="current_password"
+                    required
+                    autocomplete="current-password"
+                    placeholder="Enter current password to save"
+                >
+            </label>
 
             <label>
                 Security question
@@ -250,24 +261,34 @@
 
             <label>
                 Answer
-                <input
-                    type="text"
-                    name="security_answer"
-                    required
-                    autocomplete="off"
-                    placeholder="Enter your recovery answer"
-                >
-            </label>
-
-            <label>
-                Confirm with current password
-                <input
-                    type="password"
-                    name="current_password"
-                    required
-                    autocomplete="current-password"
-                    placeholder="Enter current password to save"
-                >
+                <div style="position: relative; display: flex; align-items: center;">
+                    <input
+                        type="text"
+                        name="security_answer"
+                        id="security_answer_input"
+                        required
+                        readonly
+                        onfocus="this.removeAttribute('readonly');"
+                        autocomplete="one-time-code"
+                        autocapitalize="off"
+                        spellcheck="false"
+                        placeholder="Click here and type your recovery answer"
+                        style="width: 100%; padding-right: 40px;"
+                    >
+                    <button
+                        type="button"
+                        id="toggle_security_answer"
+                        aria-label="Hide answer"
+                        style="position: absolute; right: 10px; background: none; border: none; padding: 4px; cursor: pointer; color: #6b5e57; font-size: 12px; font-weight: 700;"
+                    >
+                        Hide
+                    </button>
+                </div>
+                {% if user.security_question and user.security_answer_hash %}
+                    <small class="form-help" style="margin-top: 4px;">
+                        A recovery answer is already saved (hidden for security). Typing a new answer above will replace it.
+                    </small>
+                {% endif %}
             </label>
 
             <button class="button secondary full" type="submit">
@@ -361,4 +382,21 @@
 
 </div>
 
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const answerInput = document.getElementById("security_answer_input");
+    const toggleBtn = document.getElementById("toggle_security_answer");
+    if (!answerInput || !toggleBtn) return;
+
+    toggleBtn.addEventListener("click", function () {
+        answerInput.removeAttribute("readonly");
+        const isText = answerInput.type === "text";
+        answerInput.type = isText ? "password" : "text";
+        toggleBtn.textContent = isText ? "Show" : "Hide";
+    });
+})();
+</script>
 {% endblock %}
