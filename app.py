@@ -1719,13 +1719,3 @@ with app.app_context():
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000, debug=True)
-```[cite: 12]
-
----
-
-### Deploy to Render
-
-```bash
-git add app.py
-git commit -m "Pass attendance stats to teacher_attendance template"
-git push origin main
