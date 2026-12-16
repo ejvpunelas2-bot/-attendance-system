@@ -1603,10 +1603,19 @@ def teacher_attendance():
     selected_date = parse_attendance_date(request.args.get("date"))
     rows = build_teacher_attendance_rows(session["user_id"], selected_date)
 
+    stats = {
+        "present": sum(1 for r in rows if r["status"] == "Present"),
+        "late": sum(1 for r in rows if r["status"] == "Late"),
+        "absent": sum(1 for r in rows if r["status"] == "Absent"),
+        "early_checkout": sum(1 for r in rows if r["status"] == "Early Checkout"),
+        "total": len(rows),
+    }
+
     return render_template(
         "teacher_attendance.html",
         rows=rows,
-        selected_date=selected_date
+        selected_date=selected_date,
+        stats=stats
     )
 
 
@@ -1710,3 +1719,13 @@ with app.app_context():
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000, debug=True)
+```[cite: 12]
+
+---
+
+### Deploy to Render
+
+```bash
+git add app.py
+git commit -m "Pass attendance stats to teacher_attendance template"
+git push origin main
