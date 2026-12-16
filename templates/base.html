@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Campus Classroom{% endblock %}</title>
+    <title>{% block title %}PUPC Classroom{% endblock %}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
@@ -13,10 +13,15 @@
         <!-- Sidebar Navigation -->
         <aside class="sidebar">
             <div class="brand">
-                <span class="brand-mark">🎓</span>
+                <img
+                    src="{{ url_for('static', filename='pup-logo.png') }}"
+                    alt="PUP Logo"
+                    onerror="this.style.display='none'"
+                    style="width: 38px; height: 38px; object-fit: contain; border-radius: 50%;"
+                >
                 <div>
-                    <strong>Campus Classroom</strong>
-                    <small>PUP Calauan Campus</small>
+                    <strong>PUPC Classroom</strong>
+                    <small>ATTENDANCE MADE SIMPLE</small>
                 </div>
             </div>
 
@@ -76,7 +81,7 @@
             <div class="sidebar-footer">
                 <div class="user-pill">
                     <strong>{{ session.get('username') }}</strong>
-                    <small>{{ session.get('role')|title }}</small>
+                    <small>{{ (session.get('role') or '')|title }}</small>
                 </div>
 
                 <a
@@ -93,7 +98,7 @@
         <div class="main-area">
             <header class="topbar">
                 <div class="topbar-title">
-                    {% block topbar_title %}Campus Classroom{% endblock %}
+                    {% block topbar_title %}{% endblock %}
                 </div>
 
                 <div class="topbar-actions" style="display: flex; align-items: center; gap: 10px;">
@@ -117,19 +122,19 @@
                         </div>
                     {% endif %}
                 {% endwith %}
-
-                {% block content %}{% endblock %}
-            </main>
-        </div>
-    </div>
 {% else %}
     <!-- Public / Auth Layout -->
     <header class="public-header">
         <a href="{{ url_for('home') }}" class="brand" style="text-decoration: none;">
-            <span class="brand-mark">🎓</span>
+            <img
+                src="{{ url_for('static', filename='pup-logo.png') }}"
+                alt="PUP Logo"
+                onerror="this.style.display='none'"
+                style="width: 38px; height: 38px; object-fit: contain; border-radius: 50%;"
+            >
             <div>
-                <strong>Campus Classroom</strong>
-                <small>PUP Calauan Campus</small>
+                <strong>PUPC Classroom</strong>
+                <small>ATTENDANCE MADE SIMPLE</small>
             </div>
         </a>
 
@@ -149,8 +154,15 @@
                 </div>
             {% endif %}
         {% endwith %}
+{% endif %}
 
-        {% block content %}{% endblock %}
+{% block content %}{% endblock %}
+
+{% if session.get('user_id') %}
+            </main>
+        </div>
+    </div>
+{% else %}
     </main>
 {% endif %}
 
@@ -189,7 +201,7 @@
             id="logout-modal-title"
             style="margin: 0 0 8px; color: var(--brown, #4a2c18); font-size: 19px;"
         >
-            Sign out of Campus Classroom?
+            Sign out of PUPC Classroom?
         </h3>
 
         <p style="margin: 0 0 18px; font-size: 13.5px; color: var(--muted, #6b5e57); line-height: 1.55;">
@@ -224,7 +236,6 @@
 
 <script>
 (function () {
-    // Confirm dialogs for forms with data-confirm
     document.addEventListener("submit", function (event) {
         const form = event.target.closest("form[data-confirm]");
         if (!form) return;
@@ -234,7 +245,6 @@
         }
     });
 
-    // Logout confirmation modal
     const logoutModal = document.getElementById("logout-confirm-modal");
     const cancelLogoutBtn = document.getElementById("cancel-logout-btn");
     const confirmLogoutBtn = document.getElementById("confirm-logout-btn");
