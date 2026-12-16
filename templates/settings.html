@@ -1,43 +1,163 @@
 {% extends "base.html" %}
 
-{% block title %}Settings | Campus Classroom{% endblock %}
+{% block title %}
+    Account Settings | Campus Classroom
+{% endblock %}
+
+{% block topbar_title %}
+    Account Settings
+{% endblock %}
 
 {% block content %}
+
 <div class="dashboard-heading">
     <div>
-        <div class="eyebrow">ACCOUNT SETTINGS</div>
-        <h1>Security & Password</h1>
-        <p>Manage your account credentials and update your password.</p>
+        <div class="eyebrow">ACCOUNT PREFERENCES</div>
+        <h1>Settings</h1>
+        <p>Manage your display name, account status, and login security.</p>
     </div>
+
+    <a class="button secondary" href="{{ url_for('dashboard') }}">
+        ← Dashboard
+    </a>
 </div>
 
-<section class="content-card" style="max-width: 600px; margin: 0 auto;">
+<div class="two-column">
+
+    <!-- Profile & Display Name -->
+    <section class="content-card">
+        <div class="section-heading">
+            <div>
+                <h2>Profile information</h2>
+                <p>Update the name shown on your dashboard, rosters, and attendance logs.</p>
+            </div>
+            <span class="section-count">{{ user.role|upper }}</span>
+        </div>
+
+        <form method="POST" class="form-stack">
+            <input type="hidden" name="action" value="profile">
+
+            <label>
+                Full name / Username
+                <input
+                    type="text"
+                    name="username"
+                    value="{{ user.username }}"
+                    maxlength="50"
+                    required
+                >
+            </label>
+
+            {% if user.role == 'student' %}
+            <label>
+                Assigned section
+                <input
+                    type="text"
+                    value="{{ user.section or 'Not assigned' }}"
+                    readonly
+                    style="background: #fbf7f2; color: var(--muted);"
+                >
+            </label>
+            {% endif %}
+
+            <button class="button primary full" type="submit">
+                Save name <span>✓</span>
+            </button>
+        </form>
+    </section>
+
+    <!-- Password Security -->
+    <section class="content-card">
+        <div class="section-heading">
+            <div>
+                <h2>Change password</h2>
+                <p>Use at least 8 characters with uppercase, lowercase, and a symbol.</p>
+            </div>
+        </div>
+
+        <form method="POST" class="form-stack">
+            <input type="hidden" name="action" value="password">
+
+            <label>
+                Current password
+                <input
+                    type="password"
+                    name="current_password"
+                    required
+                    autocomplete="current-password"
+                >
+            </label>
+
+            <label>
+                New password
+                <input
+                    type="password"
+                    name="new_password"
+                    required
+                    autocomplete="new-password"
+                >
+            </label>
+
+            <label>
+                Confirm new password
+                <input
+                    type="password"
+                    name="confirm_password"
+                    required
+                    autocomplete="new-password"
+                >
+            </label>
+
+            <button class="button primary full" type="submit">
+                Update password <span>→</span>
+            </button>
+        </form>
+    </section>
+
+</div>
+
+{% if user.role == 'student' %}
+{% set enr_status = enrollment.status if enrollment else 'Active' %}
+{% set badge_class = 'present' if enr_status == 'Active' else ('absent' if enr_status == 'Dropped' else 'late') %}
+
+<!-- Enrollment Status & Personal Attendance Export -->
+<section class="content-card">
     <div class="section-heading">
         <div>
-            <h2>Change password</h2>
-            <p>Ensure your account is using a secure password.</p>
+            <h2>Enrollment &amp; personal records</h2>
+            <p>View your official section status and export your attendance history as a spreadsheet.</p>
         </div>
+        <span class="status-badge {{ badge_class }}">
+            {{ enr_status|upper }}
+        </span>
     </div>
 
-    <form method="POST" action="{{ url_for('settings') }}" class="form-stack">
-        <label>
-            Current password
-            <input type="password" name="current_password" required placeholder="Enter current password">
-        </label>
+    <div class="two-column" style="align-items: center;">
+        <div>
+            <p style="margin: 0 0 6px; font-size: 13.5px;">
+                <strong>Section:</strong> {{ user.section or 'Not assigned' }}
+            </p>
+            <p style="margin: 0 0 6px; font-size: 13.5px;">
+                <strong>Enrollment status:</strong> {{ enr_status }}
+                {% if enr_status != 'Active' %}
+                    <span style="color: #8c2b2b; font-size: 12px;">(QR check-in disabled while {{ enr_status }})</span>
+                {% endif %}
+            </p>
+            <p style="margin: 0; font-size: 12.5px; color: var(--muted);">
+                Total recorded class sessions: <strong>{{ attendance_count }}</strong>
+            </p>
+        </div>
 
-        <label>
-            New password
-            <input type="password" name="new_password" required minlength="8" placeholder="At least 8 characters">
-        </label>
-
-        <label>
-            Confirm new password
-            <input type="password" name="confirm_password" required minlength="8" placeholder="Re-enter new password">
-        </label>
-
-        <button class="button primary full" type="submit">
-            Update password <span>→</span>
-        </button>
-    </form>
+        <div style="display: flex; justify-content: flex-end;">
+            <a
+                class="button primary"
+                href="{{ url_for('export_student_attendance_csv') }}"
+            >
+                Download My Attendance (CSV) ↓
+            </a>
+        </div>
+    </div>
 </section>
+{% endif %}
+
 {% endblock %}

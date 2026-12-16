@@ -456,6 +456,8 @@ def login():
                 device_hash=device_hash
             ).first()
 
+            # Student account switching is blocked for 30 minutes.
+            # The same student can always sign back in on this device.
             if user.role == "student" and device_record:
                 seconds_left = remaining_cooldown_seconds(device_record)
                 if seconds_left > 0 and device_record.last_user_id != user.id:
@@ -516,6 +518,7 @@ def login():
 
 @app.route("/logout")
 def logout():
+    # Start cooldown only on explicit student logout.
     if session.get("role") == "student" and session.get("user_id"):
         token = request.cookies.get(DEVICE_COOKIE_NAME)
         if token:
@@ -539,7 +542,7 @@ def logout():
 
 
 # ==========================================
-# SETTINGS & PASSWORD CHANGE
+# SETTINGS, PROFILE NAME & STUDENT CSV EXPORT
 # ==========================================
 
 @app.route("/settings", methods=["GET", "POST"])
@@ -547,7 +550,44 @@ def logout():
 def settings():
     user = db.session.get(User, session["user_id"])
 
+    if not user:
+        session.clear()
+        flash("Session expired. Please sign in again.", "error")
+        return redirect(url_for("login"))
+
+    enrollment = None
+    attendance_count = 0
+    if user.role == "student":
+        enrollment = StudentEnrollment.query.filter_by(
+            user_id=user.id,
+            section=user.section
+        ).first()
+        attendance_count = Attendance.query.filter_by(user_id=user.id).count()
+
     if request.method == "POST":
+        action = request.form.get("action", "password")
+
+        # 1. Update Display Name / Username
+        if action == "profile":
+            new_username = request.form.get("username", "").strip()
+
+            if not new_username:
+                flash("Name cannot be empty.", "error")
+            elif len(new_username) > 50:
+                flash("Name must be 50 characters or fewer.", "error")
+            elif new_username == user.username:
+                flash("No changes were made to your name.", "error")
+            elif User.query.filter(User.username == new_username, User.id != user.id).first():
+                flash("That name is already in use by another account.", "error")
+            else:
+                user.username = new_username
+                db.session.commit()
+                session["username"] = new_username
+                flash("Your name has been updated.", "success")
+
+            return redirect(url_for("settings"))
+
+        # 2. Change Password
         current_password = request.form.get("current_password", "")
         new_password = request.form.get("new_password", "")
         confirm_password = request.form.get("confirm_password", "")
@@ -564,14 +604,95 @@ def settings():
 
         if message:
             flash(message, "error")
-            return render_template("settings.html", user=user)
+            return render_template(
+                "settings.html",
+                user=user,
+                enrollment=enrollment,
+                attendance_count=attendance_count
+            )
 
         user.password = generate_password_hash(new_password)
         db.session.commit()
         flash("Password updated successfully.", "success")
         return redirect(url_for("settings"))
 
-    return render_template("settings.html", user=user)
+    return render_template(
+        "settings.html",
+        user=user,
+        enrollment=enrollment,
+        attendance_count=attendance_count
+    )
+
+
+@app.route("/settings/export-attendance.csv")
+@login_required
+@role_required("student")
+def export_student_attendance_csv():
+    student = db.session.get(User, session["user_id"])
+    if not student:
+        session.clear()
+        flash("Session expired. Please sign in again.", "error")
+        return redirect(url_for("login"))
+
+    now = local_now()
+    records = (
+        Attendance.query
+        .filter_by(user_id=student.id)
+        .order_by(Attendance.attendance_date.desc(), Attendance.id.desc())
+        .all()
+    )
+
+    # Finalize any overdue Pending records as Absent before exporting
+    updated = False
+    for rec in records:
+        if rec.status == "Pending" and not rec.check_in_time and rec.schedule:
+            grace_end = (
+                datetime.combine(rec.attendance_date, rec.schedule.start_time)
+                + timedelta(minutes=LATE_GRACE_MINUTES)
+            )
+            if now > grace_end:
+                rec.status = "Absent"
+                updated = True
+    if updated:
+        db.session.commit()
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "Student Name",
+        "Section",
+        "Subject",
+        "Room",
+        "Date",
+        "Check In",
+        "Check Out",
+        "Status"
+    ])
+
+    for rec in records:
+        sch = rec.schedule
+        writer.writerow([
+            student.username,
+            sch.section if sch else (student.section or ""),
+            sch.subject if sch else "Unknown Subject",
+            (sch.room or "Not set") if sch else "Not set",
+            rec.attendance_date.isoformat(),
+            rec.check_in_time.strftime("%Y-%m-%d %I:%M %p") if rec.check_in_time else "",
+            rec.check_out_time.strftime("%Y-%m-%d %I:%M %p") if rec.check_out_time else "",
+            rec.status
+        ])
+
+    csv_bytes = ("\ufeff" + output.getvalue()).encode("utf-8")
+    safe_name = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in student.username)
+    filename = f"{safe_name}_attendance_{now.date().isoformat()}.csv"
+
+    return Response(
+        csv_bytes,
+        mimetype="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"'
+        }
+    )
 
 
 # ==========================================
@@ -596,6 +717,7 @@ def dashboard():
 def student_dashboard():
     student = db.session.get(User, session["user_id"])
 
+    # SAFETY CHECK: Prevent crash if the user session points to a deleted account or reset DB
     if not student:
         session.clear()
         flash("Your session has expired or the database was reset. Please log in again.", "error")
@@ -647,6 +769,7 @@ def student_dashboard():
         user_id=student.id
     ).order_by(Attendance.attendance_date.desc()).limit(30).all()
 
+    # Automatically mark "Pending" records as "Absent" only AFTER class time passes
     for rec in records:
         if rec.status == "Pending" and not rec.check_in_time:
             grace_end = datetime.combine(rec.attendance_date, rec.schedule.start_time) + timedelta(minutes=LATE_GRACE_MINUTES)
@@ -694,9 +817,11 @@ def teacher_dashboard():
             student = enr.student
             rec = get_or_create_record(student, sch)
 
+            # Only update status to Absent if the class grace period has passed
             if not rec.check_in_time and now > grace_dt:
                 rec.status = "Absent"
 
+            # Tally stats only if checked in OR if the class grace period has passed
             if rec.check_in_time:
                 status_key = rec.status.lower()
                 if status_key in stats:
