@@ -1,118 +1,127 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Campus Classroom{% endblock %}</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-</head>
-<body>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
 
-{% if session.get('user_id') %}
-    <div class="app-shell">
+    <title>{% block title %}PUP Campus Classroom{% endblock %}</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='pup_logo.png') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+
+    {% block head %}{% endblock %}
+</head>
+
+<body>
+    <div class="app-shell {% if not session.get('user_id') %}guest-shell{% endif %}">
+        {% if session.get('user_id') %}
         <!-- Sidebar Navigation -->
-        <aside class="sidebar">
-            <div class="brand">
-                <span class="brand-mark">🎓</span>
-                <div>
-                    <strong>Campus Classroom</strong>
-                    <small>PUP Calauan Campus</small>
-                </div>
+        <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+            <div class="sidebar-header">
+                <a class="brand" href="{{ url_for('home') }}">
+                    <img src="{{ url_for('static', filename='pup_logo.png') }}" alt="PUP Logo" class="brand-logo">
+                    <span>
+                        PUPC <b>Classroom</b>
+                        <small>ATTENDANCE SYSTEM</small>
+                    </span>
+                </a>
+                <button type="button" class="sidebar-close" id="sidebarClose" aria-label="Close sidebar">×</button>
             </div>
 
-            <nav class="nav-list">
-                {% if session.get('role') == 'teacher' %}
-                    <a
-                        href="{{ url_for('teacher_dashboard') }}"
-                        class="nav-link {% if request.endpoint == 'teacher_dashboard' %}active{% endif %}"
-                    >
-                        <span>▦</span> Dashboard
-                    </a>
-
-                    <a
-                        href="{{ url_for('teacher_attendance') }}"
-                        class="nav-link {% if request.endpoint == 'teacher_attendance' %}active{% endif %}"
-                    >
-                        <span>✓</span> Attendance Logs
-                    </a>
-
-                    <a
-                        href="{{ url_for('teacher_roster') }}"
-                        class="nav-link {% if request.endpoint == 'teacher_roster' %}active{% endif %}"
-                    >
-                        <span>👥</span> Section Roster
-                    </a>
-
-                    <a
-                        href="{{ url_for('phase3_tools_page') }}"
-                        class="nav-link {% if request.endpoint == 'phase3_tools_page' %}active{% endif %}"
-                    >
-                        <span>⚙</span> Phase 3 Tools
-                    </a>
-
-                    <a
-                        href="{{ url_for('settings') }}"
-                        class="nav-link {% if request.endpoint == 'settings' %}active{% endif %}"
-                    >
-                        <span>☰</span> Settings
-                    </a>
-                {% else %}
-                    <a
-                        href="{{ url_for('student_dashboard') }}"
-                        class="nav-link {% if request.endpoint == 'student_dashboard' %}active{% endif %}"
-                    >
-                        <span>▦</span> Dashboard
-                    </a>
-
-                    <a
-                        href="{{ url_for('settings') }}"
-                        class="nav-link {% if request.endpoint == 'settings' %}active{% endif %}"
-                    >
-                        <span>☰</span> Settings
-                    </a>
-                {% endif %}
-            </nav>
-
-            <div class="sidebar-footer">
-                <div class="user-pill">
+            <div class="sidebar-user">
+                <div class="user-avatar">{{ (session.get('username') or 'U')[0]|upper }}</div>
+                <div class="user-meta">
                     <strong>{{ session.get('username') }}</strong>
                     <small>{{ session.get('role')|title }}</small>
                 </div>
+            </div>
 
-                <a
-                    href="{{ url_for('logout') }}"
-                    class="button secondary full logout-trigger"
-                    style="margin-top: 10px; justify-content: center;"
-                >
-                    Log out <span>→</span>
+            <nav class="sidebar-nav">
+                <span class="nav-group-label">MENU</span>
+                <a href="{{ url_for('home') }}" class="nav-link {% if request.endpoint == 'home' %}active{% endif %}">
+                    <span class="nav-icon">⌂</span>
+                    <span>Home</span>
+                </a>
+                <a href="{{ url_for('dashboard') }}" class="nav-link {% if request.endpoint in ['dashboard', 'student_dashboard', 'teacher_dashboard'] %}active{% endif %}">
+                    <span class="nav-icon">◫</span>
+                    <span>Dashboard</span>
+                </a>
+
+                {% if session.get('role') == 'teacher' %}
+                    <span class="nav-group-label">TEACHER TOOLS</span>
+                    <a href="{{ url_for('teacher_roster') }}" class="nav-link {% if request.endpoint == 'teacher_roster' %}active{% endif %}">
+                        <span class="nav-icon">👥</span>
+                        <span>Roster</span>
+                    </a>
+                    <a href="{{ url_for('teacher_attendance') }}" class="nav-link {% if request.endpoint == 'teacher_attendance' %}active{% endif %}">
+                        <span class="nav-icon">✓</span>
+                        <span>Attendance</span>
+                    </a>
+                    <a href="{{ url_for('phase3_tools_page') }}" class="nav-link {% if request.endpoint == 'phase3_tools_page' %}active{% endif %}">
+                        <span class="nav-icon">⚙</span>
+                        <span>Tools</span>
+                    </a>
+                {% endif %}
+
+                <span class="nav-group-label">ACCOUNT</span>
+                <a href="{{ url_for('settings') }}" class="nav-link {% if request.endpoint == 'settings' %}active{% endif %}">
+                    <span class="nav-icon">◔</span>
+                    <span>Settings</span>
+                </a>
+            </nav>
+
+            <div class="sidebar-footer">
+                <a class="button primary full signout-btn" href="{{ url_for('logout') }}">
+                    <span>Sign out</span>
+                    <span>→</span>
                 </a>
             </div>
         </aside>
 
+        <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+        {% endif %}
+
         <!-- Main Workspace -->
-        <div class="main-area">
+        <div class="main-wrapper">
             <header class="topbar">
-                <div class="topbar-title">
-                    {% block topbar_title %}Campus Classroom{% endblock %}
+                <div class="topbar-left">
+                    {% if session.get('user_id') %}
+                        <button type="button" class="sidebar-toggle" id="sidebarToggle" aria-label="Toggle sidebar">
+                            ☰
+                        </button>
+                    {% else %}
+                        <a class="brand" href="{{ url_for('home') }}">
+                            <img src="{{ url_for('static', filename='pup_logo.png') }}" alt="PUP Logo" class="brand-logo">
+                            <span>
+                                PUPC <b>Classroom</b>
+                                <small>ATTENDANCE MADE SIMPLE</small>
+                            </span>
+                        </a>
+                    {% endif %}
+                    <span class="topbar-title">{% block topbar_title %}{% if session.get('user_id') %}PUP Campus Classroom{% endif %}{% endblock %}</span>
                 </div>
 
-                <div class="topbar-actions" style="display: flex; align-items: center; gap: 10px;">
-                    <span class="badge">{{ session.get('username') }}</span>
-                    <a
-                        href="{{ url_for('logout') }}"
-                        class="button small secondary logout-trigger"
-                    >
-                        Log out
-                    </a>
+                <div class="topbar-right">
+                    {% if session.get('user_id') %}
+                        <span class="user-chip">
+                            {{ session.get('username') }} · {{ session.get('role')|title }}
+                        </span>
+                    {% else %}
+                        <nav class="guest-nav">
+                            <a href="{{ url_for('login') }}">Sign in</a>
+                            <a class="nav-cta" href="{{ url_for('register') }}">Create account</a>
+                        </nav>
+                    {% endif %}
                 </div>
             </header>
 
-            <main class="page-content">
+            <main class="page">
                 {% with messages = get_flashed_messages(with_categories=true) %}
                     {% if messages %}
-                        <div class="flash-stack" style="margin-bottom: 16px;">
+                        <div class="flash-list">
                             {% for category, message in messages %}
-                                <div class="flash {{ category }}">{{ message }}</div>
+                                <div class="flash {{ category }}">
+                                    {{ message }}
+                                </div>
                             {% endfor %}
                         </div>
                     {% endif %}
@@ -120,159 +129,150 @@
 
                 {% block content %}{% endblock %}
             </main>
+
+            <footer class="footer">
+                <span>PUP Campus Classroom</span>
+                <span>Polytechnic University of the Philippines · Attendance System</span>
+            </footer>
         </div>
     </div>
-{% else %}
-    <!-- Public / Auth Layout -->
-    <header class="public-header">
-        <a href="{{ url_for('home') }}" class="brand" style="text-decoration: none;">
-            <span class="brand-mark">🎓</span>
-            <div>
-                <strong>Campus Classroom</strong>
-                <small>PUP Calauan Campus</small>
-            </div>
-        </a>
 
-        <nav style="display: flex; gap: 10px; align-items: center;">
-            <a href="{{ url_for('login') }}" class="button small secondary">Sign in</a>
-            <a href="{{ url_for('register') }}" class="button small primary">Create account</a>
-        </nav>
-    </header>
-
-    <main class="public-main">
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                <div class="flash-stack" style="max-width: 960px; margin: 0 auto 16px;">
-                    {% for category, message in messages %}
-                        <div class="flash {{ category }}">{{ message }}</div>
-                    {% endfor %}
-                </div>
-            {% endif %}
-        {% endwith %}
-
-        {% block content %}{% endblock %}
-    </main>
-{% endif %}
-
-<!-- Logout Confirmation Modal -->
-<div
-    id="logout-confirm-modal"
-    style="
-        display: none;
-        position: fixed;
-        inset: 0;
-        z-index: 9999;
-        background: rgba(35, 22, 14, 0.55);
-        align-items: center;
-        justify-content: center;
-        padding: 16px;
-    "
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="logout-modal-title"
->
+    <!-- Logout Confirmation Modal -->
     <div
+        id="logoutConfirmModal"
         style="
-            background: #fffdf9;
-            border: 1px solid var(--line, #e6d8c7);
-            border-radius: 16px;
-            max-width: 400px;
-            width: 100%;
-            padding: 24px;
-            box-shadow: 0 18px 40px rgba(35, 22, 14, 0.22);
-            text-align: center;
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            background: rgba(35, 22, 14, 0.55);
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
         "
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="logoutModalTitle"
     >
-        <div style="font-size: 30px; margin-bottom: 8px;">🚪</div>
-
-        <h3
-            id="logout-modal-title"
-            style="margin: 0 0 8px; color: var(--brown, #4a2c18); font-size: 19px;"
+        <div
+            style="
+                background: #fffdf9;
+                border: 1px solid #e6d8c7;
+                border-radius: 16px;
+                max-width: 400px;
+                width: 100%;
+                padding: 24px;
+                box-shadow: 0 18px 40px rgba(35, 22, 14, 0.22);
+                text-align: center;
+            "
         >
-            Sign out of Campus Classroom?
-        </h3>
+            <div style="font-size: 30px; margin-bottom: 8px;">🚪</div>
 
-        <p style="margin: 0 0 18px; font-size: 13.5px; color: var(--muted, #6b5e57); line-height: 1.55;">
-            {% if session.get('role') == 'student' %}
-                Are you sure you want to log out? Signing out will start a <strong>30-minute cooldown</strong> before a different student account can sign in on this browser.
-            {% else %}
-                Are you sure you want to end your current session?
-            {% endif %}
-        </p>
-
-        <div style="display: flex; gap: 10px; justify-content: center;">
-            <button
-                type="button"
-                id="cancel-logout-btn"
-                class="button secondary"
-                style="flex: 1;"
+            <h3
+                id="logoutModalTitle"
+                style="margin: 0 0 8px; color: #4a2c18; font-size: 19px;"
             >
-                Cancel
-            </button>
+                Sign out of PUPC Classroom?
+            </h3>
 
-            <a
-                id="confirm-logout-btn"
-                href="{{ url_for('logout') }}"
-                class="button primary"
-                style="flex: 1; text-align: center; justify-content: center;"
-            >
-                Yes, sign out
-            </a>
+            <p style="margin: 0 0 18px; font-size: 13.5px; color: #6b5e57; line-height: 1.55;">
+                {% if session.get('role') == 'student' %}
+                    Are you sure you want to sign out? Logging out starts a <strong>30-minute cooldown</strong> before a different student account can sign in on this browser.
+                {% else %}
+                    Are you sure you want to end your current session?
+                {% endif %}
+            </p>
+
+            <div style="display: flex; gap: 10px; justify-content: center;">
+                <button
+                    type="button"
+                    id="cancelLogoutBtn"
+                    class="button"
+                    style="flex: 1; background: #f3ebe1; color: #4a2c18; border: 1px solid #dccbb8; justify-content: center;"
+                >
+                    Cancel
+                </button>
+
+                <a
+                    id="confirmLogoutBtn"
+                    href="{{ url_for('logout') }}"
+                    class="button primary"
+                    style="flex: 1; justify-content: center;"
+                >
+                    Yes, sign out
+                </a>
+            </div>
         </div>
     </div>
-</div>
 
-<script>
-(function () {
-    // Confirm dialogs for forms with data-confirm
-    document.addEventListener("submit", function (event) {
-        const form = event.target.closest("form[data-confirm]");
-        if (!form) return;
-        const message = form.getAttribute("data-confirm");
-        if (message && !window.confirm(message)) {
-            event.preventDefault();
+    <script>
+        const sidebar = document.getElementById('sidebar');
+        const sidebarToggle = document.getElementById('sidebarToggle');
+        const sidebarClose = document.getElementById('sidebarClose');
+        const sidebarBackdrop = document.getElementById('sidebarBackdrop');
+
+        function openSidebar() {
+            if (!sidebar) return;
+            sidebar.classList.add('open');
+            if (sidebarBackdrop) sidebarBackdrop.classList.add('active');
         }
-    });
 
-    // Logout confirmation modal
-    const logoutModal = document.getElementById("logout-confirm-modal");
-    const cancelLogoutBtn = document.getElementById("cancel-logout-btn");
-    const confirmLogoutBtn = document.getElementById("confirm-logout-btn");
-    if (!logoutModal || !cancelLogoutBtn || !confirmLogoutBtn) return;
-
-    function openLogoutModal(href) {
-        if (href) confirmLogoutBtn.setAttribute("href", href);
-        logoutModal.style.display = "flex";
-        cancelLogoutBtn.focus();
-    }
-
-    function closeLogoutModal() {
-        logoutModal.style.display = "none";
-    }
-
-    document.addEventListener("click", function (event) {
-        const link = event.target.closest('a[href$="/logout"], a.logout-trigger');
-        if (!link || link.id === "confirm-logout-btn") return;
-
-        event.preventDefault();
-        openLogoutModal(link.getAttribute("href"));
-    });
-
-    cancelLogoutBtn.addEventListener("click", closeLogoutModal);
-
-    logoutModal.addEventListener("click", function (event) {
-        if (event.target === logoutModal) closeLogoutModal();
-    });
-
-    document.addEventListener("keydown", function (event) {
-        if (event.key === "Escape" && logoutModal.style.display === "flex") {
-            closeLogoutModal();
+        function closeSidebar() {
+            if (!sidebar) return;
+            sidebar.classList.remove('open');
+            if (sidebarBackdrop) sidebarBackdrop.classList.remove('active');
         }
-    });
-})();
-</script>
 
-{% block scripts %}{% endblock %}
+        if (sidebarToggle) sidebarToggle.addEventListener('click', openSidebar);
+        if (sidebarClose) sidebarClose.addEventListener('click', closeSidebar);
+        if (sidebarBackdrop) sidebarBackdrop.addEventListener('click', closeSidebar);
 
+        document.querySelectorAll('form[data-confirm]').forEach(form => {
+            form.addEventListener('submit', e => {
+                if (!confirm(form.dataset.confirm)) {
+                    e.preventDefault();
+                }
+            });
+        });
+
+        // Logout confirmation modal
+        const logoutModal = document.getElementById('logoutConfirmModal');
+        const cancelLogoutBtn = document.getElementById('cancelLogoutBtn');
+        const confirmLogoutBtn = document.getElementById('confirmLogoutBtn');
+
+        function openLogoutModal(href) {
+            if (!logoutModal) return;
+            if (href && confirmLogoutBtn) confirmLogoutBtn.setAttribute('href', href);
+            closeSidebar();
+            logoutModal.style.display = 'flex';
+            if (cancelLogoutBtn) cancelLogoutBtn.focus();
+        }
+
+        function closeLogoutModal() {
+            if (logoutModal) logoutModal.style.display = 'none';
+        }
+
+        document.querySelectorAll('a.signout-btn, a[href$="/logout"]').forEach(link => {
+            if (link.id === 'confirmLogoutBtn') return;
+            link.addEventListener('click', e => {
+                e.preventDefault();
+                openLogoutModal(link.getAttribute('href'));
+            });
+        });
+
+        if (cancelLogoutBtn) cancelLogoutBtn.addEventListener('click', closeLogoutModal);
+        if (logoutModal) {
+            logoutModal.addEventListener('click', e => {
+                if (e.target === logoutModal) closeLogoutModal();
+            });
+        }
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape' && logoutModal && logoutModal.style.display === 'flex') {
+                closeLogoutModal();
+            }
+        });
+    </script>
+
+    {% block scripts %}{% endblock %}
 </body>
 </html>
