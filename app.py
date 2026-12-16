@@ -71,6 +71,13 @@ db = SQLAlchemy(app)
 TEACHER_CODE = os.environ.get("TEACHER_CODE", "TEACHER2026")
 LATE_GRACE_MINUTES = 15
 
+VALID_SECTIONS = [
+    f"{c} {y}-{s}"
+    for c in ("BTLED", "BSENT", "BSIT")
+    for y in range(1, 5)
+    for s in range(1, 4)
+]
+
 # Campus GPS Coordinates & Radius
 CAMPUS_LATITUDE = float(os.environ.get("CAMPUS_LATITUDE", "14.148458"))
 CAMPUS_LONGITUDE = float(os.environ.get("CAMPUS_LONGITUDE", "121.311829"))
@@ -87,6 +94,7 @@ class User(db.Model):
     password = db.Column(db.String(200), nullable=False)
     role = db.Column(db.String(20), nullable=False)
     section = db.Column(db.String(80), default="")
+    default_grace_minutes = db.Column(db.Integer, default=15)
 
 
 class DeviceCooldown(db.Model):
@@ -249,16 +257,28 @@ class Notice(db.Model):
 with app.app_context():
     db.create_all()
 
-    # Add the new column to existing SQLite/PostgreSQL databases without
+    inspector = db.inspect(db.engine)
+
+    # Add new columns to existing SQLite/PostgreSQL databases without
     # deleting attendance records or recreating the database.
     schedule_columns = {
         column["name"]
-        for column in db.inspect(db.engine).get_columns("schedule")
+        for column in inspector.get_columns("schedule")
     }
     if "schedule_date" not in schedule_columns:
         with db.engine.begin() as connection:
             connection.exec_driver_sql(
                 "ALTER TABLE schedule ADD COLUMN schedule_date DATE"
+            )
+
+    user_columns = {
+        column["name"]
+        for column in inspector.get_columns("user")
+    }
+    if "default_grace_minutes" not in user_columns:
+        with db.engine.begin() as connection:
+            connection.exec_driver_sql(
+                'ALTER TABLE "user" ADD COLUMN default_grace_minutes INTEGER DEFAULT 15'
             )
 
 
@@ -267,6 +287,13 @@ def schedule_is_on_date(schedule, target_date):
     if schedule.schedule_date:
         return schedule.schedule_date == target_date and target_date.weekday() != 6
     return schedule.day_of_week == target_date.weekday() and target_date.weekday() != 6
+
+
+def effective_grace_minutes(schedule):
+    """Return the schedule's configured grace period or the system default."""
+    if schedule and schedule.grace_minutes is not None:
+        return schedule.grace_minutes
+    return LATE_GRACE_MINUTES
 
 
 # ==========================================
@@ -383,13 +410,7 @@ def register():
         section = request.form.get("section", "").strip()
         code = request.form.get("teacher_code", "")
 
-        valid_sections = {
-            f"{c} {y}-{s}"
-            for c in ("BTLED", "BSENT", "BSIT")
-            for y in range(1, 5)
-            for s in range(1, 4)
-        }
-
+        valid_section_set = set(VALID_SECTIONS)
         pwd_error = validate_password(password)
 
         message = ""
@@ -401,7 +422,7 @@ def register():
             message = "Invalid account type."
         elif role == "teacher" and code != TEACHER_CODE:
             message = "Invalid teacher authorization code."
-        elif role == "student" and section not in valid_sections:
+        elif role == "student" and section not in valid_section_set:
             message = "Please select a valid course, year, and section."
         elif User.query.filter_by(username=username).first():
             message = "Username already exists."
@@ -413,7 +434,8 @@ def register():
             username=username,
             password=generate_password_hash(password),
             role=role,
-            section=section if role == "student" else ""
+            section=section if role == "student" else "",
+            default_grace_minutes=LATE_GRACE_MINUTES
         )
         db.session.add(user)
         db.session.flush()
@@ -542,8 +564,31 @@ def logout():
 
 
 # ==========================================
-# SETTINGS, PROFILE NAME & STUDENT CSV EXPORT
+# SETTINGS, ENROLLMENT, SECTION TRANSFER & EXPORTS
 # ==========================================
+
+def build_device_status():
+    token = request.cookies.get(DEVICE_COOKIE_NAME)
+    device_record = get_device_cooldown(token) if token else None
+    seconds_left = remaining_cooldown_seconds(device_record)
+    minutes_left = (seconds_left + 59) // 60 if seconds_left > 0 else 0
+    bound_user = device_record.last_user if (device_record and device_record.last_user) else None
+
+    return {
+        "has_token": bool(token),
+        "is_bound": bool(device_record and bound_user),
+        "bound_username": bound_user.username if bound_user else None,
+        "is_current_user": bool(bound_user and bound_user.id == session.get("user_id")),
+        "cooldown_seconds": seconds_left,
+        "cooldown_minutes": minutes_left,
+        "cooldown_until_str": (
+            device_record.cooldown_until.strftime("%I:%M %p")
+            if (device_record and device_record.cooldown_until and seconds_left > 0)
+            else None
+        ),
+        "policy_minutes": ACCOUNT_SWITCH_COOLDOWN_MINUTES
+    }
+
 
 @app.route("/settings", methods=["GET", "POST"])
 @login_required
@@ -556,13 +601,40 @@ def settings():
         return redirect(url_for("login"))
 
     enrollment = None
+    past_enrollments = []
     attendance_count = 0
+
     if user.role == "student":
-        enrollment = StudentEnrollment.query.filter_by(
-            user_id=user.id,
-            section=user.section
-        ).first()
+        if user.section:
+            enrollment = StudentEnrollment.query.filter_by(
+                user_id=user.id,
+                section=user.section
+            ).first()
+            if not enrollment:
+                enrollment = StudentEnrollment(
+                    user_id=user.id,
+                    section=user.section,
+                    status="Active"
+                )
+                db.session.add(enrollment)
+                db.session.commit()
+
+        past_enrollments = (
+            StudentEnrollment.query
+            .filter(
+                StudentEnrollment.user_id == user.id,
+                StudentEnrollment.section != (user.section or "")
+            )
+            .all()
+        )
         attendance_count = Attendance.query.filter_by(user_id=user.id).count()
+
+    default_grace_minutes = (
+        user.default_grace_minutes
+        if user.default_grace_minutes is not None
+        else LATE_GRACE_MINUTES
+    )
+    device_status = build_device_status()
 
     if request.method == "POST":
         action = request.form.get("action", "password")
@@ -587,7 +659,70 @@ def settings():
 
             return redirect(url_for("settings"))
 
-        # 2. Change Password
+        # 2. Student Section Update / Transfer
+        if action == "section":
+            if user.role != "student":
+                flash("Only student accounts can update sections.", "error")
+                return redirect(url_for("settings"))
+
+            new_section = request.form.get("section", "").strip()
+            if new_section not in set(VALID_SECTIONS):
+                flash("Please select a valid course, year, and section.", "error")
+            elif new_section == user.section:
+                flash(f"You are already enrolled in {new_section}.", "error")
+            elif enrollment and enrollment.status in ("Dropped", "LOA"):
+                flash(
+                    f"Cannot transfer section while your enrollment status is {enrollment.status}. Please contact your instructor.",
+                    "error"
+                )
+            else:
+                if enrollment and enrollment.status == "Active":
+                    enrollment.status = "Transferred"
+
+                target_enrollment = StudentEnrollment.query.filter_by(
+                    user_id=user.id,
+                    section=new_section
+                ).first()
+
+                if target_enrollment:
+                    target_enrollment.status = "Active"
+                else:
+                    db.session.add(StudentEnrollment(
+                        user_id=user.id,
+                        section=new_section,
+                        status="Active"
+                    ))
+
+                user.section = new_section
+                db.session.commit()
+                flash(
+                    f"Section updated to {new_section}. Your dashboard now reflects your new section.",
+                    "success"
+                )
+
+            return redirect(url_for("settings"))
+
+        # 3. Teacher Default Late Grace Period
+        if action == "grace_period":
+            if user.role != "teacher":
+                flash("Only teacher accounts can configure grace periods.", "error")
+                return redirect(url_for("settings"))
+
+            raw_minutes = request.form.get("default_grace_minutes", "").strip()
+            try:
+                minutes = int(raw_minutes)
+                if minutes < 0 or minutes > 120:
+                    raise ValueError
+            except ValueError:
+                flash("Please enter a valid grace period between 0 and 120 minutes.", "error")
+                return redirect(url_for("settings"))
+
+            user.default_grace_minutes = minutes
+            db.session.commit()
+            flash(f"Default late grace period updated to {minutes} minute(s).", "success")
+            return redirect(url_for("settings"))
+
+        # 4. Change Password
         current_password = request.form.get("current_password", "")
         new_password = request.form.get("new_password", "")
         confirm_password = request.form.get("confirm_password", "")
@@ -608,7 +743,11 @@ def settings():
                 "settings.html",
                 user=user,
                 enrollment=enrollment,
-                attendance_count=attendance_count
+                past_enrollments=past_enrollments,
+                attendance_count=attendance_count,
+                valid_sections=VALID_SECTIONS,
+                default_grace_minutes=default_grace_minutes,
+                device_status=device_status
             )
 
         user.password = generate_password_hash(new_password)
@@ -620,7 +759,11 @@ def settings():
         "settings.html",
         user=user,
         enrollment=enrollment,
-        attendance_count=attendance_count
+        past_enrollments=past_enrollments,
+        attendance_count=attendance_count,
+        valid_sections=VALID_SECTIONS,
+        default_grace_minutes=default_grace_minutes,
+        device_status=device_status
     )
 
 
@@ -646,9 +789,10 @@ def export_student_attendance_csv():
     updated = False
     for rec in records:
         if rec.status == "Pending" and not rec.check_in_time and rec.schedule:
+            grace_mins = effective_grace_minutes(rec.schedule)
             grace_end = (
                 datetime.combine(rec.attendance_date, rec.schedule.start_time)
-                + timedelta(minutes=LATE_GRACE_MINUTES)
+                + timedelta(minutes=grace_mins)
             )
             if now > grace_end:
                 rec.status = "Absent"
@@ -717,7 +861,6 @@ def dashboard():
 def student_dashboard():
     student = db.session.get(User, session["user_id"])
 
-    # SAFETY CHECK: Prevent crash if the user session points to a deleted account or reset DB
     if not student:
         session.clear()
         flash("Your session has expired or the database was reset. Please log in again.", "error")
@@ -769,10 +912,14 @@ def student_dashboard():
         user_id=student.id
     ).order_by(Attendance.attendance_date.desc()).limit(30).all()
 
-    # Automatically mark "Pending" records as "Absent" only AFTER class time passes
+    # Automatically mark "Pending" records as "Absent" only AFTER class grace period passes
     for rec in records:
-        if rec.status == "Pending" and not rec.check_in_time:
-            grace_end = datetime.combine(rec.attendance_date, rec.schedule.start_time) + timedelta(minutes=LATE_GRACE_MINUTES)
+        if rec.status == "Pending" and not rec.check_in_time and rec.schedule:
+            grace_mins = effective_grace_minutes(rec.schedule)
+            grace_end = (
+                datetime.combine(rec.attendance_date, rec.schedule.start_time)
+                + timedelta(minutes=grace_mins)
+            )
             if now > grace_end:
                 rec.status = "Absent"
     db.session.commit()
@@ -796,6 +943,12 @@ def student_dashboard():
 @role_required("teacher")
 def teacher_dashboard():
     now = local_now()
+    teacher = db.session.get(User, session["user_id"])
+    default_grace_minutes = (
+        teacher.default_grace_minutes
+        if (teacher and teacher.default_grace_minutes is not None)
+        else LATE_GRACE_MINUTES
+    )
 
     schedules = Schedule.query.filter_by(
         teacher_id=session["user_id"]
@@ -811,17 +964,15 @@ def teacher_dashboard():
     for sch in today:
         active_enrollments = StudentEnrollment.query.filter_by(section=sch.section, status="Active").all()
         class_start_dt = datetime.combine(now.date(), sch.start_time)
-        grace_dt = class_start_dt + timedelta(minutes=LATE_GRACE_MINUTES)
+        grace_dt = class_start_dt + timedelta(minutes=effective_grace_minutes(sch))
 
         for enr in active_enrollments:
             student = enr.student
             rec = get_or_create_record(student, sch)
 
-            # Only update status to Absent if the class grace period has passed
             if not rec.check_in_time and now > grace_dt:
                 rec.status = "Absent"
 
-            # Tally stats only if checked in OR if the class grace period has passed
             if rec.check_in_time:
                 status_key = rec.status.lower()
                 if status_key in stats:
@@ -837,6 +988,7 @@ def teacher_dashboard():
         all_schedules=all_schedules,
         today_schedules=today,
         stats=stats,
+        default_grace_minutes=default_grace_minutes,
         now_date=now.date().isoformat(),
         day_names=["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
     )
@@ -851,13 +1003,6 @@ def teacher_dashboard():
 @role_required("teacher")
 def teacher_roster():
     selected_section = request.args.get("section", "BSIT 1-1")
-
-    valid_sections = [
-        f"{c} {y}-{s}"
-        for c in ("BTLED", "BSENT", "BSIT")
-        for y in range(1, 5)
-        for s in range(1, 4)
-    ]
 
     if request.method == "POST":
         enrollment_id = request.form.get("enrollment_id")
@@ -879,12 +1024,18 @@ def teacher_roster():
                 db.session.add(StudentEnrollment(user_id=st.id, section=st.section, status="Active"))
     db.session.commit()
 
-    enrollments = StudentEnrollment.query.join(User).filter(StudentEnrollment.section == selected_section).order_by(User.username).all()
+    enrollments = (
+        StudentEnrollment.query
+        .join(User)
+        .filter(StudentEnrollment.section == selected_section)
+        .order_by(User.username)
+        .all()
+    )
 
     return render_template(
         "teacher_roster.html",
         selected_section=selected_section,
-        valid_sections=valid_sections,
+        valid_sections=VALID_SECTIONS,
         enrollments=enrollments
     )
 
@@ -995,6 +1146,13 @@ def scan_schedule(schedule_id):
 @role_required("teacher")
 def add_schedule():
     try:
+        teacher = db.session.get(User, session["user_id"])
+        fallback_grace = (
+            teacher.default_grace_minutes
+            if (teacher and teacher.default_grace_minutes is not None)
+            else LATE_GRACE_MINUTES
+        )
+
         subject = request.form.get("subject", "").strip()
         section = request.form.get("section", "").strip()
         room = request.form.get("room", "").strip()
@@ -1002,12 +1160,10 @@ def add_schedule():
         start = time.fromisoformat(request.form.get("start_time", ""))
         end = time.fromisoformat(request.form.get("end_time", ""))
 
-        valid_sections = {
-            f"{c} {y}-{s}"
-            for c in ("BTLED", "BSENT", "BSIT")
-            for y in range(1, 5)
-            for s in range(1, 4)
-        }
+        raw_grace = request.form.get("grace_minutes", "").strip()
+        grace_minutes = int(raw_grace) if raw_grace != "" else fallback_grace
+        if grace_minutes < 0 or grace_minutes > 120:
+            raise ValueError("Grace period must be between 0 and 120 minutes.")
 
         if schedule_type == "specific":
             date_text = request.form.get("schedule_date", "")
@@ -1027,7 +1183,7 @@ def add_schedule():
         else:
             raise ValueError("Invalid schedule type.")
 
-        if not subject or section not in valid_sections or end <= start or not room:
+        if not subject or section not in set(VALID_SECTIONS) or end <= start or not room:
             raise ValueError("Check the subject, section, room, date, and time.")
 
         candidates = Schedule.query.filter(
@@ -1068,16 +1224,22 @@ def add_schedule():
             schedule_date=selected_date,
             start_time=start,
             end_time=end,
-            grace_minutes=LATE_GRACE_MINUTES
+            grace_minutes=grace_minutes
         )
 
         db.session.add(schedule)
         db.session.commit()
 
         if selected_date:
-            flash(f"One-time class added for {selected_date.strftime('%B %d, %Y')}.", "success")
+            flash(
+                f"One-time class added for {selected_date.strftime('%B %d, %Y')} ({grace_minutes}-min grace period).",
+                "success"
+            )
         else:
-            flash("Weekly class schedule added successfully.", "success")
+            flash(
+                f"Weekly class schedule added ({grace_minutes}-min grace period).",
+                "success"
+            )
 
     except (ValueError, TypeError):
         db.session.rollback()
@@ -1160,7 +1322,7 @@ def attendance_action(schedule_id, action):
 
         rec.check_in_time = now
 
-        if now > start + timedelta(minutes=LATE_GRACE_MINUTES):
+        if now > start + timedelta(minutes=effective_grace_minutes(sch)):
             rec.status = "Late"
         else:
             rec.status = "Present"

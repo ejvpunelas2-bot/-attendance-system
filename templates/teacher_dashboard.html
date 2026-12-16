@@ -37,7 +37,7 @@
     <div class="stat-card">
         <span class="stat-label">LATE</span>
         <strong>{{ stats.late }}</strong>
-        <small>Students marked late (&gt;15 mins)</small>
+        <small>Students marked late (past grace period)</small>
     </div>
 
     <div class="stat-card">
@@ -184,6 +184,21 @@
                 </label>
             </div>
 
+            <label>
+                Late grace period (minutes)
+                <input
+                    type="number"
+                    name="grace_minutes"
+                    min="0"
+                    max="120"
+                    value="{{ default_grace_minutes }}"
+                    required
+                >
+                <small class="form-help" style="font-weight: 400;">
+                    Pre-filled from your Settings default ({{ default_grace_minutes }} mins). Adjust for this class if needed.
+                </small>
+            </label>
+
             <button class="button primary full" type="submit">
                 Add schedule <span>＋</span>
             </button>
@@ -230,6 +245,7 @@
 
                     <small>
                         {{ s.start_time.strftime('%I:%M %p') }} – {{ s.end_time.strftime('%I:%M %p') }}
+                        · Grace: {{ s.grace_minutes if s.grace_minutes is not none else 15 }} mins
                     </small>
 
                     {% if s.teacher_id == session['user_id'] %}

@@ -14,7 +14,7 @@
     <div>
         <div class="eyebrow">ACCOUNT PREFERENCES</div>
         <h1>Settings</h1>
-        <p>Manage your display name, account status, and login security.</p>
+        <p>Manage your profile, enrollment status, schedule defaults, and device security.</p>
     </div>
 
     <a class="button secondary" href="{{ url_for('dashboard') }}">
@@ -22,14 +22,90 @@
     </a>
 </div>
 
+<!-- Row 1: Account & Enrollment Status + Profile & Section Update -->
 <div class="two-column">
 
-    <!-- Profile & Display Name -->
+    <!-- 1. Account & Enrollment Status Card -->
     <section class="content-card">
         <div class="section-heading">
             <div>
-                <h2>Profile information</h2>
-                <p>Update the name shown on your dashboard, rosters, and attendance logs.</p>
+                <h2>Account &amp; enrollment status</h2>
+                <p>Verify your active role, assigned section, and official enrollment standing.</p>
+            </div>
+            {% if user.role == 'student' %}
+                {% set enr_status = enrollment.status if enrollment else 'Active' %}
+                {% set badge_class = 'present' if enr_status == 'Active' else ('absent' if enr_status == 'Dropped' else 'late') %}
+                <span class="status-badge {{ badge_class }}">
+                    {{ enr_status|upper }}
+                </span>
+            {% else %}
+                <span class="status-badge present">FACULTY</span>
+            {% endif %}
+        </div>
+
+        <div class="form-stack">
+            <div>
+                <p style="margin: 0 0 8px; font-size: 13.5px;">
+                    <strong>Account holder:</strong> {{ user.username }}
+                </p>
+                <p style="margin: 0 0 8px; font-size: 13.5px;">
+                    <strong>Role:</strong> {{ user.role|title }}
+                </p>
+
+                {% if user.role == 'student' %}
+                    {% set enr_status = enrollment.status if enrollment else 'Active' %}
+                    <p style="margin: 0 0 8px; font-size: 13.5px;">
+                        <strong>Registered section:</strong> {{ user.section or 'Not assigned' }}
+                    </p>
+                    <p style="margin: 0 0 8px; font-size: 13.5px;">
+                        <strong>Enrollment status:</strong> {{ enr_status }}
+                        {% if enr_status != 'Active' %}
+                            <span style="color: #8c2b2b; font-size: 12px;">
+                                (QR check-in disabled while {{ enr_status }})
+                            </span>
+                        {% endif %}
+                    </p>
+                    <p style="margin: 0; font-size: 12.5px; color: var(--muted);">
+                        Total recorded class sessions: <strong>{{ attendance_count }}</strong>
+                    </p>
+
+                    {% if past_enrollments %}
+                        <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line);">
+                            <small class="form-help" style="margin-bottom: 6px; font-weight: 700; color: var(--brown);">
+                                Previous section history
+                            </small>
+                            {% for old in past_enrollments %}
+                                <small class="form-help">
+                                    • {{ old.section }} ({{ old.status }})
+                                </small>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                {% else %}
+                    <p style="margin: 0; font-size: 13px; color: var(--muted);">
+                        Default late grace period: <strong>{{ default_grace_minutes }} minute(s)</strong>
+                    </p>
+                {% endif %}
+            </div>
+
+            {% if user.role == 'student' %}
+                <a
+                    class="button primary full"
+                    href="{{ url_for('export_student_attendance_csv') }}"
+                >
+                    <span>Download My Attendance (CSV)</span>
+                    <span>↓</span>
+                </a>
+            {% endif %}
+        </div>
+    </section>
+
+    <!-- 2. Profile Name & Student Section Transfer -->
+    <section class="content-card">
+        <div class="section-heading">
+            <div>
+                <h2>Profile &amp; section</h2>
+                <p>Update your display name or transfer your section without creating a new account.</p>
             </div>
             <span class="section-count">{{ user.role|upper }}</span>
         </div>
@@ -48,26 +124,138 @@
                 >
             </label>
 
-            {% if user.role == 'student' %}
-            <label>
-                Assigned section
-                <input
-                    type="text"
-                    value="{{ user.section or 'Not assigned' }}"
-                    readonly
-                    style="background: #fbf7f2; color: var(--muted);"
-                >
-            </label>
-            {% endif %}
-
             <button class="button primary full" type="submit">
                 Save name <span>✓</span>
             </button>
         </form>
+
+        {% if user.role == 'student' %}
+        <hr style="border: 0; border-top: 1px solid var(--line); margin: 20px 0;">
+
+        <form
+            method="POST"
+            class="form-stack"
+            data-confirm="Update your section? Your previous section enrollment will be marked as Transferred."
+        >
+            <input type="hidden" name="action" value="section">
+
+            <label>
+                Update / Transfer section
+                <select name="section" required>
+                    {% for sec in valid_sections %}
+                        <option value="{{ sec }}" {% if sec == user.section %}selected{% endif %}>
+                            {{ sec }}{% if sec == user.section %} (Current){% endif %}
+                        </option>
+                    {% endfor %}
+                </select>
+            </label>
+            <small class="form-help" style="margin-top: -8px;">
+                For irregular students or transferees. Updating here keeps your existing attendance history and avoids device cooldown locks.
+            </small>
+
+            <button class="button secondary full" type="submit">
+                Update section <span>⇄</span>
+            </button>
+        </form>
+        {% endif %}
     </section>
 
-    <!-- Password Security -->
+</div>
+
+<!-- Row 2: Device Cooldown & Session Status + Password / Teacher Grace Period -->
+<div class="two-column">
+
+    <!-- 3. Device Cooldown & Session Status Card -->
     <section class="content-card">
+        <div class="section-heading">
+            <div>
+                <h2>Device cooldown &amp; session status</h2>
+                <p>Browser binding status for shared-device anti-cheating protection.</p>
+            </div>
+            {% if device_status.cooldown_seconds > 0 %}
+                <span class="status-badge late">COOLDOWN ACTIVE</span>
+            {% elif device_status.is_bound %}
+                <span class="status-badge present">DEVICE BOUND</span>
+            {% else %}
+                <span class="status-badge">UNBOUND</span>
+            {% endif %}
+        </div>
+
+        <div class="form-stack">
+            <p style="margin: 0; font-size: 13.5px;">
+                <strong>Active session:</strong> {{ user.username }} ({{ user.role|title }})
+            </p>
+
+            <p style="margin: 0; font-size: 13.5px;">
+                <strong>Browser device binding:</strong>
+                {% if device_status.is_bound %}
+                    Bound to <strong>{{ device_status.bound_username }}</strong>
+                    {% if device_status.is_current_user %}(this account){% endif %}
+                {% else %}
+                    Not currently bound to a student account
+                {% endif %}
+            </p>
+
+            <p style="margin: 0; font-size: 13.5px;">
+                <strong>Account switch timer:</strong>
+                {% if device_status.cooldown_seconds > 0 %}
+                    <span style="color: #8c6b29; font-weight: 700;">
+                        {{ device_status.cooldown_minutes }} minute(s) remaining
+                        {% if device_status.cooldown_until_str %}
+                            (until {{ device_status.cooldown_until_str }})
+                        {% endif %}
+                    </span>
+                {% else %}
+                    <span style="color: var(--green); font-weight: 700;">
+                        No active cooldown lock
+                    </span>
+                {% endif %}
+            </p>
+
+            <div style="background: #fcf8f2; border: 1px solid #ebd7bf; border-radius: 10px; padding: 12px 14px; font-size: 12px; color: var(--muted);">
+                <strong>Why is there a {{ device_status.policy_minutes }}-minute wait?</strong><br>
+                When a student signs out on a shared phone or laptop, this browser enforces a {{ device_status.policy_minutes }}-minute cooldown before a <em>different</em> student account can sign in. The same student can always sign back in immediately.
+            </div>
+        </div>
+    </section>
+
+    <!-- 4. Teacher Grace Period Default (Teachers) + Password Security -->
+    <section class="content-card">
+        {% if user.role == 'teacher' %}
+        <div class="section-heading">
+            <div>
+                <h2>Default late grace period</h2>
+                <p>Pre-filled grace period (in minutes) when creating new class schedules.</p>
+            </div>
+            <span class="section-count">{{ default_grace_minutes }} MINS</span>
+        </div>
+
+        <form method="POST" class="form-stack">
+            <input type="hidden" name="action" value="grace_period">
+
+            <label>
+                Default grace period (minutes after class start)
+                <input
+                    type="number"
+                    name="default_grace_minutes"
+                    min="0"
+                    max="120"
+                    value="{{ default_grace_minutes }}"
+                    required
+                >
+            </label>
+            <small class="form-help" style="margin-top: -8px;">
+                Students checking in after this grace period are automatically marked <strong>Late</strong>.
+            </small>
+
+            <button class="button secondary full" type="submit">
+                Save default grace period <span>✓</span>
+            </button>
+        </form>
+
+        <hr style="border: 0; border-top: 1px solid var(--line); margin: 22px 0;">
+        {% endif %}
+
         <div class="section-heading">
             <div>
                 <h2>Change password</h2>
@@ -115,49 +303,5 @@
     </section>
 
 </div>
-
-{% if user.role == 'student' %}
-{% set enr_status = enrollment.status if enrollment else 'Active' %}
-{% set badge_class = 'present' if enr_status == 'Active' else ('absent' if enr_status == 'Dropped' else 'late') %}
-
-<!-- Enrollment Status & Personal Attendance Export -->
-<section class="content-card">
-    <div class="section-heading">
-        <div>
-            <h2>Enrollment &amp; personal records</h2>
-            <p>View your official section status and export your attendance history as a spreadsheet.</p>
-        </div>
-        <span class="status-badge {{ badge_class }}">
-            {{ enr_status|upper }}
-        </span>
-    </div>
-
-    <div class="two-column" style="align-items: center;">
-        <div>
-            <p style="margin: 0 0 6px; font-size: 13.5px;">
-                <strong>Section:</strong> {{ user.section or 'Not assigned' }}
-            </p>
-            <p style="margin: 0 0 6px; font-size: 13.5px;">
-                <strong>Enrollment status:</strong> {{ enr_status }}
-                {% if enr_status != 'Active' %}
-                    <span style="color: #8c2b2b; font-size: 12px;">(QR check-in disabled while {{ enr_status }})</span>
-                {% endif %}
-            </p>
-            <p style="margin: 0; font-size: 12.5px; color: var(--muted);">
-                Total recorded class sessions: <strong>{{ attendance_count }}</strong>
-            </p>
-        </div>
-
-        <div style="display: flex; justify-content: flex-end;">
-            <a
-                class="button primary"
-                href="{{ url_for('export_student_attendance_csv') }}"
-            >
-                Download My Attendance (CSV) ↓
-            </a>
-        </div>
-    </div>
-</section>
-{% endif %}
 
 {% endblock %}
