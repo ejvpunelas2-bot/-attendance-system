@@ -645,3 +645,281 @@ tbody tr:last-child td { border-bottom: 0; }
         font-size: 15px;
     }
 }
+/* =========================================================
+   PUPC CLASSROOM — VISUAL POLISH & DEPTH UPGRADE
+   ========================================================= */
+
+:root {
+    --pup-maroon: #7d1414;
+    --pup-maroon-deep: #4e0909;
+    --pup-maroon-bright: #9e1b1b;
+    --pup-gold: #c6923a;
+    --pup-gold-soft: #f7edd9;
+    --surface-bg: #f4eee4;
+    --card-bg: #ffffff;
+    --border-subtle: rgba(110, 78, 46, 0.14);
+    --shadow-sm: 0 2px 8px rgba(46, 24, 10, 0.04);
+    --shadow-md: 0 10px 28px rgba(46, 24, 10, 0.07);
+    --shadow-lg: 0 20px 45px rgba(46, 24, 10, 0.12);
+}
+
+/* 1. Richer Warm Canvas & Subtle Dot Texture */
+body {
+    background-color: var(--surface-bg);
+    background-image: radial-gradient(rgba(125, 20, 20, 0.045) 1px, transparent 0);
+    background-size: 22px 22px;
+}
+
+/* 2. Elevated Sidebar & Glass Topbar */
+.sidebar {
+    background: linear-gradient(180deg, #fffdf9 0%, #f9f3e9 100%);
+    border-right: 1px solid var(--border-subtle);
+    box-shadow: 4px 0 24px rgba(46, 24, 10, 0.04);
+}
+
+.sidebar-user {
+    background: linear-gradient(135deg, #ffffff 0%, #faf3e8 100%);
+    border: 1px solid rgba(198, 146, 58, 0.28);
+    box-shadow: var(--shadow-sm);
+}
+
+.user-avatar {
+    background: linear-gradient(135deg, var(--pup-maroon) 0%, var(--pup-maroon-deep) 100%);
+    box-shadow: 0 4px 10px rgba(125, 20, 20, 0.28);
+}
+
+.nav-link {
+    transition: all 0.18s ease;
+    border-radius: 10px;
+}
+
+.nav-link:hover:not(.active) {
+    background: rgba(125, 20, 20, 0.06);
+    transform: translateX(3px);
+}
+
+.nav-link.active {
+    background: linear-gradient(135deg, var(--pup-maroon) 0%, var(--pup-maroon-deep) 100%);
+    box-shadow: 0 6px 16px rgba(125, 20, 20, 0.28);
+}
+
+.topbar {
+    background: rgba(255, 253, 249, 0.86);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.user-chip {
+    background: #ffffff;
+    border: 1px solid rgba(198, 146, 58, 0.35);
+    box-shadow: var(--shadow-sm);
+    font-weight: 600;
+}
+
+/* 3. Framed Dashboard Hero Header */
+.dashboard-heading {
+    background: linear-gradient(135deg, #ffffff 0%, #fcf6ec 70%, #f7ebd6 100%);
+    border: 1px solid rgba(198, 146, 58, 0.3);
+    border-left: 5px solid var(--pup-maroon);
+    border-radius: 16px;
+    padding: 22px 26px;
+    margin-bottom: 22px;
+    box-shadow: var(--shadow-sm);
+}
+
+.eyebrow {
+    letter-spacing: 0.12em;
+    font-weight: 800;
+    color: var(--pup-gold);
+}
+
+.date-chip {
+    background: #ffffff;
+    border: 1px solid rgba(125, 20, 20, 0.18);
+    box-shadow: var(--shadow-sm);
+    font-weight: 700;
+    color: var(--pup-maroon);
+}
+
+/* 4. Color-Coded Stat Cards with Hover Lift */
+.stat-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    border-top: 4px solid var(--pup-maroon);
+    border-radius: 16px;
+    box-shadow: var(--shadow-sm);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    position: relative;
+    overflow: hidden;
+}
+
+.stat-card:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--shadow-md);
+}
+
+/* Card 1: Present / Section (Emerald Accent) */
+.stat-grid .stat-card:nth-child(1) {
+    border-top-color: #1f7a4c;
+    background: linear-gradient(180deg, #f6fcf9 0%, #ffffff 42%);
+}
+
+/* Card 2: Late / Classes Today (Warm Gold Accent) */
+.stat-grid .stat-card:nth-child(2) {
+    border-top-color: #c6841c;
+    background: linear-gradient(180deg, #fffbf2 0%, #ffffff 42%);
+}
+
+/* Card 3: Absent / GPS Rule (Crimson Accent) */
+.stat-grid .stat-card:nth-child(3) {
+    border-top-color: #9e1b1b;
+    background: linear-gradient(180deg, #fff7f7 0%, #ffffff 42%);
+}
+
+/* 5. Crisp Content Cards & Structured Schedule Rows */
+.content-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    border-radius: 18px;
+    box-shadow: var(--shadow-md);
+}
+
+.section-count {
+    background: var(--pup-gold-soft);
+    color: #7c5314;
+    border: 1px solid rgba(198, 146, 58, 0.35);
+    font-weight: 800;
+}
+
+.schedule-mini {
+    background: #fcfaf6;
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    padding: 12px 14px;
+    margin-bottom: 10px;
+    transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.schedule-mini:hover {
+    background: #ffffff;
+    border-color: rgba(125, 20, 20, 0.28);
+    box-shadow: var(--shadow-sm);
+    transform: translateX(3px);
+}
+
+.schedule-day {
+    background: linear-gradient(135deg, var(--pup-maroon) 0%, var(--pup-maroon-deep) 100%);
+    color: #fff8ee;
+    border: none;
+    box-shadow: 0 4px 10px rgba(125, 20, 20, 0.2);
+}
+
+/* 6. Interactive Floor Plan Nodes */
+.floor-plan-box {
+    background: linear-gradient(180deg, #fbf7f0 0%, #f5ede0 100%);
+    border: 1px dashed rgba(125, 20, 20, 0.28);
+    border-radius: 14px;
+}
+
+.room-node {
+    background: #ffffff;
+    border: 1px solid rgba(110, 78, 46, 0.22);
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.03);
+    transition: all 0.16s ease;
+}
+
+.room-node:hover {
+    background: var(--pup-maroon);
+    color: #ffffff;
+    border-color: var(--pup-maroon);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 14px rgba(125, 20, 20, 0.22);
+}
+
+.room-node.highlight-room {
+    background: #fff9ec;
+    border-color: rgba(198, 146, 58, 0.55);
+}
+
+.room-node.highlight-room:hover {
+    background: var(--pup-maroon);
+    border-color: var(--pup-maroon);
+}
+
+/* 7. Richer Auth Card (Login / Register / Forgot Password) */
+.auth-layout {
+    border-radius: 22px;
+    overflow: hidden;
+    box-shadow: var(--shadow-lg);
+    border: 1px solid var(--border-subtle);
+}
+
+.auth-aside {
+    background:
+        radial-gradient(circle at 15% 15%, rgba(212, 162, 76, 0.22), transparent 50%),
+        radial-gradient(circle at 85% 90%, rgba(212, 162, 76, 0.14), transparent 45%),
+        linear-gradient(155deg, #871616 0%, #590b0b 55%, #380505 100%);
+    position: relative;
+}
+
+.aside-quote {
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 12px;
+    padding: 14px 16px;
+    backdrop-filter: blur(6px);
+}
+
+.auth-panel {
+    background: #ffffff;
+}
+
+.panel-symbol {
+    background: linear-gradient(135deg, #fcf4e6 0%, #f5e5c8 100%);
+    border: 1px solid rgba(198, 146, 58, 0.35);
+    color: var(--pup-maroon);
+}
+
+/* 8. Tactile Buttons & Inputs */
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+    background: #fcfaf7;
+    border: 1px solid rgba(110, 78, 46, 0.22);
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus {
+    background: #ffffff;
+    border-color: var(--pup-maroon);
+    box-shadow: 0 0 0 3px rgba(125, 20, 20, 0.12);
+    outline: none;
+}
+
+.button.primary,
+.nav-cta {
+    background: linear-gradient(135deg, var(--pup-maroon-bright) 0%, var(--pup-maroon) 55%, var(--pup-maroon-deep) 100%);
+    box-shadow: 0 6px 16px rgba(125, 20, 20, 0.24);
+    transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+}
+
+.button.primary:hover,
+.nav-cta:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 10px 22px rgba(125, 20, 20, 0.32);
+    filter: brightness(1.04);
+}
+
+.button.secondary {
+    background: #ffffff;
+    border: 1px solid rgba(110, 78, 46, 0.22);
+    transition: all 0.16s ease;
+}
+
+.button.secondary:hover {
+    background: #faf4eb;
+    border-color: var(--pup-maroon);
+}
