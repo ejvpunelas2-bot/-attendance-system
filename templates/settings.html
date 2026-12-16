@@ -14,7 +14,7 @@
     <div>
         <div class="eyebrow">ACCOUNT PREFERENCES</div>
         <h1>Settings</h1>
-        <p>Manage your profile, enrollment status, schedule defaults, and device security.</p>
+        <p>Manage your profile, enrollment status, account recovery, and device security.</p>
     </div>
 
     <a class="button secondary" href="{{ url_for('dashboard') }}">
@@ -162,7 +162,7 @@
 
 </div>
 
-<!-- Row 2: Device Cooldown & Session Status + Password / Teacher Grace Period -->
+<!-- Row 2: Device Cooldown & Session Status + Password & Account Recovery -->
 <div class="two-column">
 
     <!-- 3. Device Cooldown & Session Status Card -->
@@ -217,6 +217,63 @@
                 When a student signs out on a shared phone or laptop, this browser enforces a {{ device_status.policy_minutes }}-minute cooldown before a <em>different</em> student account can sign in. The same student can always sign back in immediately.
             </div>
         </div>
+
+        <hr style="border: 0; border-top: 1px solid var(--line); margin: 22px 0;">
+
+        <!-- Account Recovery Security Question -->
+        <div class="section-heading">
+            <div>
+                <h2>Account recovery</h2>
+                <p>Set a security question so you can reset your password if forgotten.</p>
+            </div>
+            {% if user.security_question and user.security_answer_hash %}
+                <span class="status-badge present">CONFIGURED</span>
+            {% else %}
+                <span class="status-badge late">NOT SET</span>
+            {% endif %}
+        </div>
+
+        <form method="POST" class="form-stack">
+            <input type="hidden" name="action" value="security">
+
+            <label>
+                Security question
+                <select name="security_question" required>
+                    <option value="">Choose a security question</option>
+                    {% for q in security_questions %}
+                        <option value="{{ q }}" {% if q == user.security_question %}selected{% endif %}>
+                            {{ q }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </label>
+
+            <label>
+                Answer
+                <input
+                    type="text"
+                    name="security_answer"
+                    required
+                    autocomplete="off"
+                    placeholder="Enter your recovery answer"
+                >
+            </label>
+
+            <label>
+                Confirm with current password
+                <input
+                    type="password"
+                    name="current_password"
+                    required
+                    autocomplete="current-password"
+                    placeholder="Enter current password to save"
+                >
+            </label>
+
+            <button class="button secondary full" type="submit">
+                Save security question <span>🔑</span>
+            </button>
+        </form>
     </section>
 
     <!-- 4. Teacher Grace Period Default (Teachers) + Password Security -->

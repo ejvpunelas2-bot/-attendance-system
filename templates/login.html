@@ -133,6 +133,12 @@
                 </div>
             </label>
 
+            <div style="text-align: right; margin-top: -6px;">
+                <a href="{{ url_for('forgot_password') }}" style="font-size: 12px; font-weight: 700; color: var(--brown2);">
+                    Forgot password?
+                </a>
+            </div>
+
             <button class="button primary full" type="submit">
                 Sign in <span>→</span>
             </button>
@@ -207,5 +213,3 @@ let remainingSeconds = Number("{{ cooldown_remaining | int }}");
 {% endif %}
 
 {% endblock %}
-```[cite: 6, 7]
-

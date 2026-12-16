@@ -43,8 +43,8 @@
             <label>
                 Account type
                 <select name="role" id="role" required>
-                    <option value="student">Student</option>
-                    <option value="teacher">Teacher</option>
+                    <option value="student" {% if request.form.get('role', 'student') == 'student' %}selected{% endif %}>Student</option>
+                    <option value="teacher" {% if request.form.get('role') == 'teacher' %}selected{% endif %}>Teacher</option>
                 </select>
             </label>
 
@@ -52,6 +52,7 @@
                 Username
                 <input
                     name="username"
+                    value="{{ request.form.get('username', '') }}"
                     required
                     autocomplete="username"
                     placeholder="Choose a username"
@@ -103,7 +104,8 @@
                         {% for course in ['BTLED', 'BSENT', 'BSIT'] %}
                             {% for year in range(1, 5) %}
                                 {% for section_number in range(1, 4) %}
-                                    <option value="{{ course }} {{ year }}-{{ section_number }}">
+                                    {% set sec_val = course ~ ' ' ~ year ~ '-' ~ section_number %}
+                                    <option value="{{ sec_val }}" {% if request.form.get('section') == sec_val %}selected{% endif %}>
                                         {{ course }} · Year {{ year }} · Section {{ section_number }}
                                     </option>
                                 {% endfor %}
@@ -127,6 +129,32 @@
                     Ask your project administrator for the teacher code.
                 </p>
             </div>
+
+            <label>
+                Security question (for password recovery)
+                <select name="security_question" required>
+                    <option value="">Choose a security question</option>
+                    {% for q in security_questions %}
+                        <option value="{{ q }}" {% if request.form.get('security_question') == q %}selected{% endif %}>
+                            {{ q }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </label>
+
+            <label>
+                Security answer
+                <input
+                    type="text"
+                    name="security_answer"
+                    required
+                    autocomplete="off"
+                    placeholder="Enter your recovery answer"
+                >
+                <p class="help-text">
+                    Used if you ever forget your password.
+                </p>
+            </label>
 
             <button class="button primary full" type="submit">
                 Create account <span>→</span>

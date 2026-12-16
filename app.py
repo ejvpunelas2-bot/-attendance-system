@@ -22,6 +22,7 @@ from flask import (
     make_response,
     Response
 )
+from markupsafe import Markup
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 from sqlalchemy import or_
@@ -78,6 +79,15 @@ VALID_SECTIONS = [
     for s in range(1, 4)
 ]
 
+SECURITY_QUESTIONS = [
+    "What is the name of your first pet?",
+    "What elementary school did you attend?",
+    "What is your mother's maiden name?",
+    "What city or municipality were you born in?",
+    "What is the name of your favorite childhood teacher?",
+    "What was the title of your favorite book or movie as a child?"
+]
+
 # Campus GPS Coordinates & Radius
 CAMPUS_LATITUDE = float(os.environ.get("CAMPUS_LATITUDE", "14.148458"))
 CAMPUS_LONGITUDE = float(os.environ.get("CAMPUS_LONGITUDE", "121.311829"))
@@ -95,6 +105,8 @@ class User(db.Model):
     role = db.Column(db.String(20), nullable=False)
     section = db.Column(db.String(80), default="")
     default_grace_minutes = db.Column(db.Integer, default=15)
+    security_question = db.Column(db.String(150), default="")
+    security_answer_hash = db.Column(db.String(200), default="")
 
 
 class DeviceCooldown(db.Model):
@@ -280,6 +292,16 @@ with app.app_context():
             connection.exec_driver_sql(
                 'ALTER TABLE "user" ADD COLUMN default_grace_minutes INTEGER DEFAULT 15'
             )
+    if "security_question" not in user_columns:
+        with db.engine.begin() as connection:
+            connection.exec_driver_sql(
+                'ALTER TABLE "user" ADD COLUMN security_question VARCHAR(150) DEFAULT \'\''
+            )
+    if "security_answer_hash" not in user_columns:
+        with db.engine.begin() as connection:
+            connection.exec_driver_sql(
+                'ALTER TABLE "user" ADD COLUMN security_answer_hash VARCHAR(200) DEFAULT \'\''
+            )
 
 
 def schedule_is_on_date(schedule, target_date):
@@ -409,6 +431,8 @@ def register():
         role = request.form.get("role", "student")
         section = request.form.get("section", "").strip()
         code = request.form.get("teacher_code", "")
+        security_question = request.form.get("security_question", "").strip()
+        security_answer = request.form.get("security_answer", "").strip()
 
         valid_section_set = set(VALID_SECTIONS)
         pwd_error = validate_password(password)
@@ -424,18 +448,32 @@ def register():
             message = "Invalid teacher authorization code."
         elif role == "student" and section not in valid_section_set:
             message = "Please select a valid course, year, and section."
+        elif security_question and security_question not in SECURITY_QUESTIONS:
+            message = "Please select a valid security question."
+        elif security_question and len(security_answer) < 2:
+            message = "Security answer must be at least 2 characters long."
         elif User.query.filter_by(username=username).first():
             message = "Username already exists."
 
         if message:
-            return render_template("register.html", message=message)
+            return render_template(
+                "register.html",
+                message=message,
+                security_questions=SECURITY_QUESTIONS
+            )
 
         user = User(
             username=username,
             password=generate_password_hash(password),
             role=role,
             section=section if role == "student" else "",
-            default_grace_minutes=LATE_GRACE_MINUTES
+            default_grace_minutes=LATE_GRACE_MINUTES,
+            security_question=security_question if security_answer else "",
+            security_answer_hash=(
+                generate_password_hash(security_answer.lower())
+                if (security_question and security_answer)
+                else ""
+            )
         )
         db.session.add(user)
         db.session.flush()
@@ -453,7 +491,113 @@ def register():
         flash("Account created. You can now sign in.", "success")
         return redirect(url_for("login"))
 
-    return render_template("register.html", message="")
+    return render_template(
+        "register.html",
+        message="",
+        security_questions=SECURITY_QUESTIONS
+    )
+
+
+# ==========================================
+# FORGOT PASSWORD
+# ==========================================
+
+@app.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password():
+    if "user_id" in session:
+        return redirect(url_for("dashboard"))
+
+    if request.method == "POST":
+        step = request.form.get("step", "lookup")
+        username = request.form.get("username", "").strip()
+
+        if not username:
+            return render_template(
+                "forgot_password.html",
+                step="lookup",
+                message="Please enter your username."
+            )
+
+        user = User.query.filter_by(username=username).first()
+        if not user:
+            return render_template(
+                "forgot_password.html",
+                step="lookup",
+                message="No account found with that username."
+            )
+
+        has_security_question = bool(user.security_question and user.security_answer_hash)
+
+        # Step 1: Locate account and show recovery method
+        if step == "lookup":
+            if not has_security_question and user.role == "student":
+                return render_template(
+                    "forgot_password.html",
+                    step="lookup",
+                    message=(
+                        "This student account has not set a security question yet. "
+                        "Please ask your class teacher to reset your password from the Roster page, "
+                        "then set a security question in Settings."
+                    )
+                )
+
+            return render_template(
+                "forgot_password.html",
+                step="reset",
+                target_user=user,
+                has_security_question=has_security_question,
+                message=""
+            )
+
+        # Step 2: Verify recovery answer or teacher code and set new password
+        new_password = request.form.get("new_password", "")
+        confirm_password = request.form.get("confirm_password", "")
+
+        verified = False
+        error_message = ""
+
+        if has_security_question:
+            answer = request.form.get("security_answer", "").strip().lower()
+            if not answer or not check_password_hash(user.security_answer_hash, answer):
+                error_message = "Incorrect answer to the security question."
+            else:
+                verified = True
+        elif user.role == "teacher":
+            code = request.form.get("teacher_code", "")
+            if not code or not secrets.compare_digest(code, TEACHER_CODE):
+                error_message = "Invalid teacher authorization code."
+            else:
+                verified = True
+        else:
+            error_message = "Please ask your class teacher to reset your password."
+
+        if verified:
+            pwd_error = validate_password(new_password)
+            if pwd_error:
+                error_message = pwd_error
+            elif new_password != confirm_password:
+                error_message = "New passwords do not match."
+
+        if error_message:
+            return render_template(
+                "forgot_password.html",
+                step="reset",
+                target_user=user,
+                has_security_question=has_security_question,
+                message=error_message
+            )
+
+        user.password = generate_password_hash(new_password)
+        db.session.commit()
+
+        flash("Password reset successfully. You can now sign in with your new password.", "success")
+        return redirect(url_for("login"))
+
+    return render_template(
+        "forgot_password.html",
+        step="lookup",
+        message=""
+    )
 
 
 # ==========================================
@@ -515,6 +659,17 @@ def login():
                     device_record.cooldown_until = None
                     device_record.updated_at = local_now()
                 db.session.commit()
+
+            # Remind existing users without a saved security question to configure one
+            if not user.security_question or not user.security_answer_hash:
+                flash(
+                    Markup(
+                        "Security reminder: You haven't set a recovery security question yet. "
+                        f'Please visit <a href="{url_for("settings")}" style="font-weight: 700; text-decoration: underline;">Settings</a> '
+                        "to configure one so you can reset your password if forgotten."
+                    ),
+                    "error"
+                )
 
             next_url = session.pop("next_after_login", None)
             if next_url and next_url.startswith("/") and not next_url.startswith("//"):
@@ -722,7 +877,27 @@ def settings():
             flash(f"Default late grace period updated to {minutes} minute(s).", "success")
             return redirect(url_for("settings"))
 
-        # 4. Change Password
+        # 4. Security Question & Recovery Answer
+        if action == "security":
+            question = request.form.get("security_question", "").strip()
+            answer = request.form.get("security_answer", "").strip()
+            current_password = request.form.get("current_password", "")
+
+            if not check_password_hash(user.password, current_password):
+                flash("Incorrect current password.", "error")
+            elif question not in SECURITY_QUESTIONS:
+                flash("Please select a valid security question.", "error")
+            elif len(answer) < 2:
+                flash("Security answer must be at least 2 characters long.", "error")
+            else:
+                user.security_question = question
+                user.security_answer_hash = generate_password_hash(answer.lower())
+                db.session.commit()
+                flash("Account recovery security question saved.", "success")
+
+            return redirect(url_for("settings"))
+
+        # 5. Change Password
         current_password = request.form.get("current_password", "")
         new_password = request.form.get("new_password", "")
         confirm_password = request.form.get("confirm_password", "")
@@ -746,6 +921,7 @@ def settings():
                 past_enrollments=past_enrollments,
                 attendance_count=attendance_count,
                 valid_sections=VALID_SECTIONS,
+                security_questions=SECURITY_QUESTIONS,
                 default_grace_minutes=default_grace_minutes,
                 device_status=device_status
             )
@@ -762,6 +938,7 @@ def settings():
         past_enrollments=past_enrollments,
         attendance_count=attendance_count,
         valid_sections=VALID_SECTIONS,
+        security_questions=SECURITY_QUESTIONS,
         default_grace_minutes=default_grace_minutes,
         device_status=device_status
     )
@@ -785,7 +962,6 @@ def export_student_attendance_csv():
         .all()
     )
 
-    # Finalize any overdue Pending records as Absent before exporting
     updated = False
     for rec in records:
         if rec.status == "Pending" and not rec.check_in_time and rec.schedule:
@@ -912,7 +1088,6 @@ def student_dashboard():
         user_id=student.id
     ).order_by(Attendance.attendance_date.desc()).limit(30).all()
 
-    # Automatically mark "Pending" records as "Absent" only AFTER class grace period passes
     for rec in records:
         if rec.status == "Pending" and not rec.check_in_time and rec.schedule:
             grace_mins = effective_grace_minutes(rec.schedule)
@@ -995,7 +1170,7 @@ def teacher_dashboard():
 
 
 # ==========================================
-# TEACHER ROSTER MANAGEMENT
+# TEACHER ROSTER MANAGEMENT & PASSWORD RESET
 # ==========================================
 
 @app.route("/teacher/roster", methods=["GET", "POST"])
@@ -1038,6 +1213,34 @@ def teacher_roster():
         valid_sections=VALID_SECTIONS,
         enrollments=enrollments
     )
+
+
+@app.route("/teacher/roster/reset-password", methods=["POST"])
+@login_required
+@role_required("teacher")
+def teacher_reset_student_password():
+    selected_section = request.form.get("section", "BSIT 1-1")
+    student_id = request.form.get("student_id")
+    temp_password = request.form.get("temp_password", "").strip()
+
+    student = db.session.get(User, student_id)
+    if not student or student.role != "student":
+        flash("Student account not found.", "error")
+        return redirect(url_for("teacher_roster", section=selected_section))
+
+    pwd_error = validate_password(temp_password)
+    if pwd_error:
+        flash(f"Temporary password invalid: {pwd_error}", "error")
+        return redirect(url_for("teacher_roster", section=selected_section))
+
+    student.password = generate_password_hash(temp_password)
+    db.session.commit()
+
+    flash(
+        f"Password for {student.username} reset to temporary password: {temp_password}",
+        "success"
+    )
+    return redirect(url_for("teacher_roster", section=selected_section))
 
 
 # ==========================================

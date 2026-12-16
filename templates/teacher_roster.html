@@ -1,71 +1,139 @@
 {% extends "base.html" %}
 
-{% block title %}Student Roster | Campus Classroom{% endblock %}
+{% block title %}
+    Section Roster | Campus Classroom
+{% endblock %}
+
+{% block topbar_title %}
+    Section Roster
+{% endblock %}
 
 {% block content %}
+
 <div class="dashboard-heading">
     <div>
-        <div class="eyebrow">TEACHER SPACE</div>
-        <h1>Section Student Rosters</h1>
-        <p>Manage student statuses (Active, Dropped, or LOA) per section.</p>
+        <div class="eyebrow">STUDENT MANAGEMENT</div>
+        <h1>Section Roster</h1>
+        <p>Manage student enrollment status (Active, Dropped, LOA) and issue temporary password resets.</p>
     </div>
+
+    <a class="button secondary" href="{{ url_for('teacher_dashboard') }}">
+        ← Dashboard
+    </a>
 </div>
 
-<section class="content-card">
-    <form method="GET" action="{{ url_for('teacher_roster') }}" class="filter-form">
+<section class="content-card" style="margin-bottom: 20px;">
+    <div class="section-heading">
+        <div>
+            <h2>Filter by section</h2>
+            <p>Select a course, year, and section to inspect enrolled students.</p>
+        </div>
+        <span class="section-count">{{ enrollments|length }} STUDENTS</span>
+    </div>
+
+    <form method="GET" action="{{ url_for('teacher_roster') }}" style="max-width: 340px;">
         <label>
-            Select section
+            Course &amp; Section
             <select name="section" onchange="this.form.submit()">
                 {% for sec in valid_sections %}
-                    <option value="{{ sec }}" {% if selected_section == sec %}selected{% endif %}>
+                    <option value="{{ sec }}" {% if sec == selected_section %}selected{% endif %}>
                         {{ sec }}
                     </option>
                 {% endfor %}
             </select>
         </label>
     </form>
-
-    <div class="table-wrap">
-        <table>
-            <thead>
-                <tr>
-                    <th>Student Username</th>
-                    <th>Section</th>
-                    <th>Current Status</th>
-                    <th>Change Status</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for enr in enrollments %}
-                <tr>
-                    <td><b>{{ enr.student.username }}</b></td>
-                    <td>{{ enr.section }}</td>
-                    <td>
-                        <span class="status-badge {% if enr.status == 'Active' %}present{% elif enr.status == 'Dropped' %}absent{% else %}late{% endif %}">
-                            {{ enr.status }}
-                        </span>
-                    </td>
-                    <td>
-                        <form method="POST" action="{{ url_for('teacher_roster', section=selected_section) }}" style="display: flex; gap: 8px; align-items: center;">
-                            <input type="hidden" name="enrollment_id" value="{{ enr.id }}">
-                            <select name="status" style="padding: 6px 10px; font-size: 11px;">
-                                <option value="Active" {% if enr.status == 'Active' %}selected{% endif %}>Active</option>
-                                <option value="Dropped" {% if enr.status == 'Dropped' %}selected{% endif %}>Dropped</option>
-                                <option value="LOA" {% if enr.status == 'LOA' %}selected{% endif %}>LOA (Leave)</option>
-                            </select>
-                            <button class="button small primary" type="submit">Update</button>
-                        </form>
-                    </td>
-                </tr>
-                {% else %}
-                <tr>
-                    <td colspan="4" class="empty-cell">
-                        No students registered under section <b>{{ selected_section }}</b> yet.
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
 </section>
+
+<section class="content-card">
+    <div class="section-heading">
+        <div>
+            <h2>{{ selected_section }} Roster</h2>
+            <p>Students marked as Dropped or LOA are excluded from daily attendance check-ins.</p>
+        </div>
+    </div>
+
+    {% if enrollments %}
+        <div style="overflow-x: auto;">
+            <table style="width: 100%; border-collapse: collapse; font-size: 13.5px;">
+                <thead>
+                    <tr style="border-bottom: 2px solid var(--line); text-align: left; color: var(--muted); font-size: 11.5px;">
+                        <th style="padding: 10px 8px;">STUDENT NAME</th>
+                        <th style="padding: 10px 8px;">RECOVERY</th>
+                        <th style="padding: 10px 8px;">STATUS</th>
+                        <th style="padding: 10px 8px;">UPDATE ENROLLMENT</th>
+                        <th style="padding: 10px 8px;">RESET FORGOTTEN PASSWORD</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for enr in enrollments %}
+                        {% set badge_class = 'present' if enr.status == 'Active' else ('absent' if enr.status == 'Dropped' else 'late') %}
+                        <tr style="border-bottom: 1px solid var(--line);">
+                            <td style="padding: 12px 8px; font-weight: 700;">
+                                {{ enr.student.username }}
+                            </td>
+
+                            <td style="padding: 12px 8px; font-size: 12px; color: var(--muted);">
+                                {% if enr.student.security_question and enr.student.security_answer_hash %}
+                                    <span style="color: var(--green); font-weight: 700;">Question set</span>
+                                {% else %}
+                                    <span style="color: #8c6b29;">Not set</span>
+                                {% endif %}
+                            </td>
+
+                            <td style="padding: 12px 8px;">
+                                <span class="status-badge {{ badge_class }}">
+                                    {{ enr.status|upper }}
+                                </span>
+                            </td>
+
+                            <td style="padding: 12px 8px;">
+                                <form
+                                    method="POST"
+                                    action="{{ url_for('teacher_roster', section=selected_section) }}"
+                                    style="display: flex; gap: 6px; align-items: center;"
+                                >
+                                    <input type="hidden" name="enrollment_id" value="{{ enr.id }}">
+                                    <select name="status" style="padding: 7px 10px; font-size: 12.5px; max-width: 130px;">
+                                        <option value="Active" {% if enr.status == 'Active' %}selected{% endif %}>Active</option>
+                                        <option value="Dropped" {% if enr.status == 'Dropped' %}selected{% endif %}>Dropped</option>
+                                        <option value="LOA" {% if enr.status == 'LOA' %}selected{% endif %}>LOA</option>
+                                    </select>
+                                    <button type="submit" class="button small primary">Save</button>
+                                </form>
+                            </td>
+
+                            <td style="padding: 12px 8px;">
+                                <form
+                                    method="POST"
+                                    action="{{ url_for('teacher_reset_student_password') }}"
+                                    style="display: flex; gap: 6px; align-items: center;"
+                                    data-confirm="Reset password for {{ enr.student.username }}?"
+                                >
+                                    <input type="hidden" name="section" value="{{ selected_section }}">
+                                    <input type="hidden" name="student_id" value="{{ enr.student.id }}">
+                                    <input
+                                        type="text"
+                                        name="temp_password"
+                                        value="Pupc@2026"
+                                        required
+                                        style="max-width: 125px; padding: 7px 10px; font-size: 12px;"
+                                    >
+                                    <button type="submit" class="button small secondary">Reset PW</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="empty-state">
+            <span>👥</span>
+            <b>No students in {{ selected_section }}</b>
+            <p>Students registered under this section will appear here automatically.</p>
+        </div>
+    {% endif %}
+</section>
+
 {% endblock %}
