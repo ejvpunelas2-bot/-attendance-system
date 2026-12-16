@@ -37,10 +37,6 @@
 
             <nav class="sidebar-nav">
                 <span class="nav-group-label">MENU</span>
-                <a href="{{ url_for('home') }}" class="nav-link {% if request.endpoint == 'home' %}active{% endif %}">
-                    <span class="nav-icon">⌂</span>
-                    <span>Home</span>
-                </a>
                 <a href="{{ url_for('dashboard') }}" class="nav-link {% if request.endpoint in ['dashboard', 'student_dashboard', 'teacher_dashboard'] %}active{% endif %}">
                     <span class="nav-icon">◫</span>
                     <span>Dashboard</span>
