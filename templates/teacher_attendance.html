@@ -1,334 +1,188 @@
 {% extends "base.html" %}
 
 {% block title %}
-    Teacher Dashboard | Campus Classroom
+    Attendance Records | Campus Classroom
 {% endblock %}
 
 {% block topbar_title %}
-    Teacher Dashboard
+    Attendance Records
 {% endblock %}
 
 {% block content %}
 
-<!-- Dashboard Heading -->
 <div class="dashboard-heading">
     <div>
-        <div class="eyebrow">TEACHER SPACE</div>
+        <div class="eyebrow">ATTENDANCE REPORTS</div>
 
-        <h1>Your classroom overview</h1>
+        <h1>Student attendance</h1>
 
-        <p>Manage schedules using the PUP Calauan building floor plan and monitor attendance.</p>
+        <p>Review records for the classes you manage.</p>
     </div>
 
-    <div class="date-chip">
-        {{ day_names[today_schedules[0].day_of_week] if today_schedules else 'Today' }}
-        · {{ today_schedules|length }} classes
-    </div>
+    <a
+        class="button secondary"
+        href="{{ url_for('teacher_dashboard') }}"
+    >
+        ← Dashboard
+    </a>
 </div>
 
-<!-- Attendance Statistics -->
+<!-- Attendance Summary Cards -->
 <div class="stat-grid">
     <div class="stat-card">
         <span class="stat-label">PRESENT</span>
         <strong>{{ stats.present }}</strong>
-        <small>Students marked present</small>
+        <small>Checked in on time</small>
     </div>
 
     <div class="stat-card">
         <span class="stat-label">LATE</span>
         <strong>{{ stats.late }}</strong>
-        <small>Students marked late (past grace period)</small>
+        <small>Checked in past grace period</small>
     </div>
 
     <div class="stat-card">
         <span class="stat-label">ABSENT</span>
         <strong>{{ stats.absent }}</strong>
-        <small>Students marked absent</small>
+        <small>No check-in recorded</small>
     </div>
 </div>
 
-<!-- Schedule Management & Floor Plan Selector -->
-<div class="two-column">
+<section class="content-card">
 
-    <!-- Add a Class Schedule -->
-    <section class="content-card">
-        <div class="section-heading">
-            <div>
-                <h2>Add a class schedule</h2>
-                <p>Pick an available classroom from the PUP Calauan floor plan below.</p>
-            </div>
-        </div>
+    <!-- Attendance Date Filter, Quick Search & CSV Export -->
+    <form method="GET" class="filter-form">
 
-        <form
-            method="POST"
-            action="{{ url_for('add_schedule') }}"
-            class="form-stack compact-form"
+        <label>
+            Attendance date
+
+            <input
+                type="date"
+                name="date"
+                value="{{ selected_date.isoformat() }}"
+                required
+            >
+        </label>
+
+        <label>
+            Quick filter
+
+            <input
+                type="text"
+                id="attendanceFilterInput"
+                placeholder="Student, section, or status..."
+                oninput="filterAttendanceRows()"
+            >
+        </label>
+
+        <button
+            class="button primary"
+            type="submit"
         >
-            <label>
-                Subject
-                <input
-                    name="subject"
-                    required
-                    placeholder="e.g. Data Communication"
-                >
-            </label>
+            View records →
+        </button>
 
-            <label>
-                Course, year, and section
-                <select name="section" required>
-                    <option value="">Select section</option>
+        <a
+            class="button secondary"
+            href="{{ url_for('export_attendance_csv', date=selected_date.isoformat()) }}"
+        >
+            Export CSV ↓
+        </a>
 
-                    {% for course in ['BTLED', 'BSENT', 'BSIT'] %}
-                        {% for year in range(1, 5) %}
-                            {% for section_number in range(1, 4) %}
-                                <option value="{{ course }} {{ year }}-{{ section_number }}">
-                                    {{ course }} · Year {{ year }} · Section {{ section_number }}
-                                </option>
-                            {% endfor %}
-                        {% endfor %}
-                    {% endfor %}
-                </select>
-            </label>
+    </form>
 
-            <label>
-                Room (Selected from Floor Plan)
-                <input
-                    type="text"
-                    name="room"
-                    id="selected_room_input"
-                    required
-                    readonly
-                    placeholder="Click a room on the floor plan map below"
-                    style="background: #fbf7f2; font-weight: 700; color: var(--brown);"
-                >
-            </label>
+    <!-- Attendance Records Table -->
+    <div class="table-wrap">
 
-            <!-- PUP Calauan Building Floor Plan Visual Selector -->
-            <div class="floor-plan-box">
-                <div class="fp-title">🏫 PUP Calauan Classroom Selector</div>
-                <p class="fp-instruction">Select a floor, then click an available classroom:</p>
+        <table id="attendanceTable">
+            <thead>
+                <tr>
+                    <th>Student</th>
+                    <th>Section</th>
+                    <th>Subject</th>
+                    <th>Date</th>
+                    <th>Check in</th>
+                    <th>Check out</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
 
-                <div class="floor-tabs">
-                    <button type="button" class="button small secondary floor-btn active" onclick="switchFloor(1)">1st Floor</button>
-                    <button type="button" class="button small secondary floor-btn" onclick="switchFloor(2)">2nd Floor</button>
-                    <button type="button" class="button small secondary floor-btn" onclick="switchFloor(3)">3rd Floor</button>
-                </div>
+            <tbody>
 
-                <!-- 1st Floor Rooms -->
-                <div class="floor-map" id="floor-1">
-                    <div class="room-node selectable" onclick="selectRoom('Room 101 (1st Flr)')">101</div>
-                    <div class="room-node selectable" onclick="selectRoom('Room 102 (1st Flr)')">102</div>
-                    <div class="room-node selectable" onclick="selectRoom('Room 103 (1st Flr)')">103</div>
-                    <div class="room-node selectable" onclick="selectRoom('Room 104 (1st Flr)')">104</div>
-                </div>
+                {% for row in rows %}
 
-                <!-- 2nd Floor Rooms -->
-                <div class="floor-map" id="floor-2" style="display: none;">
-                    <div class="room-node selectable" onclick="selectRoom('Room 202 (2nd Flr)')">202</div>
-                    <div class="room-node selectable" onclick="selectRoom('Room 203 (2nd Flr)')">203</div>
-                    <div class="room-node selectable" onclick="selectRoom('Room 204 (2nd Flr)')">204</div>
-                    <div class="room-node selectable highlight-room" onclick="selectRoom('Room 205-206 COMLAB (2nd Flr)')">205-206 (COMLAB)</div>
-                    <div class="room-node selectable" onclick="selectRoom('Speech Lab (2nd Flr)')">Speech Lab</div>
-                    <div class="room-node selectable" onclick="selectRoom('TLE Lab (2nd Flr)')">TLE Lab</div>
-                </div>
+                <tr>
+                    <td>
+                        <strong>{{ row.student.username }}</strong>
+                    </td>
 
-                <!-- 3rd Floor Rooms -->
-                <div class="floor-map" id="floor-3" style="display: none;">
-                    <div class="room-node selectable" onclick="selectRoom('Room 301 (3rd Flr)')">301</div>
-                    <div class="room-node selectable" onclick="selectRoom('Room 302 (3rd Flr)')">302</div>
-                    <div class="room-node selectable" onclick="selectRoom('Room 303 (3rd Flr)')">303</div>
-                    <div class="room-node selectable" onclick="selectRoom('Room 304 (3rd Flr)')">304</div>
-                    <div class="room-node selectable" onclick="selectRoom('Room 305 (3rd Flr)')">305</div>
-                    <div class="room-node selectable highlight-room" onclick="selectRoom('AVR (3rd Flr)')">AVR</div>
-                </div>
-            </div>
+                    <td>
+                        {{ row.schedule.section }}
+                    </td>
 
-            <label>
-                Schedule type
-                <select name="schedule_type" id="schedule_type" required onchange="changeScheduleType()">
-                    <option value="weekly">Weekly class (repeats every week)</option>
-                    <option value="specific">One-time class (specific date)</option>
-                </select>
-            </label>
+                    <td>
+                        {{ row.schedule.subject }}
+                    </td>
 
-            <div id="weekly_schedule_fields">
-                <label>
-                    Class day
-                    <select name="day_of_week" id="day_of_week" required>
-                        {% for d in day_names %}
-                            <option value="{{ loop.index0 }}">{{ d }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
-                <small class="form-help">Weekly classes can only be scheduled from Monday to Saturday. There are no Sunday classes.</small>
-            </div>
+                    <td>
+                        {{ selected_date.strftime('%b %d, %Y') }}
+                    </td>
 
-            <div id="specific_schedule_fields" style="display: none;">
-                <label>
-                    Class date
-                    <input type="date" name="schedule_date" id="schedule_date" min="{{ now_date }}" disabled>
-                </label>
-                <small class="form-help">Choose the exact date for this class. Sundays are not allowed.</small>
-                <p id="sunday_date_error" style="display:none; color:#b42318; margin:6px 0 0;">Sunday is not a class day. Please choose Monday to Saturday.</p>
-            </div>
-
-            <div class="time-fields">
-                <label>
-                    Start time
-                    <input type="time" name="start_time" required>
-                </label>
-
-                <label>
-                    End time
-                    <input type="time" name="end_time" required>
-                </label>
-            </div>
-
-            <label>
-                Late grace period (minutes)
-                <input
-                    type="number"
-                    name="grace_minutes"
-                    min="0"
-                    max="120"
-                    value="{{ default_grace_minutes }}"
-                    required
-                >
-                <small class="form-help" style="font-weight: 400;">
-                    Pre-filled from your Settings default ({{ default_grace_minutes }} mins). Adjust for this class if needed.
-                </small>
-            </label>
-
-            <button class="button primary full" type="submit">
-                Add schedule <span>＋</span>
-            </button>
-        </form>
-    </section>
-
-    <!-- Existing Schedules & All Teacher Schedules Overview -->
-    <section class="content-card">
-        <div class="section-heading">
-            <div>
-                <h2>School schedule overview</h2>
-                <p>All active schedules across sections to prevent conflicts.</p>
-            </div>
-
-            <span class="section-count">
-                {{ all_schedules|length }} TOTAL
-            </span>
-        </div>
-
-        {% for s in all_schedules %}
-            <article class="schedule-mini">
-                <div class="schedule-day">
-                    {% if s.schedule_date %}
-                        {{ s.schedule_date.strftime('%b %d') }}
-                    {% else %}
-                        {{ day_names[s.day_of_week][:3]|upper }}
-                    {% endif %}
-                </div>
-
-                <div class="schedule-info">
-                    <b>{{ s.subject }} {% if s.teacher_id == session['user_id'] %}(Yours){% endif %}</b>
-
-                    <small>
-                        Section: {{ s.section }} · Room: {{ s.room or 'Not set' }}
-                    </small>
-
-                    <small>
-                        {% if s.schedule_date %}
-                            One-time · {{ s.schedule_date.strftime('%A, %B %d, %Y') }}
+                    <td>
+                        {% if row.record and row.record.check_in_time %}
+                            {{ row.record.check_in_time.strftime('%I:%M %p') }}
                         {% else %}
-                            Every {{ day_names[s.day_of_week] }}
+                            Not recorded
                         {% endif %}
-                    </small>
+                    </td>
 
-                    <small>
-                        {{ s.start_time.strftime('%I:%M %p') }} – {{ s.end_time.strftime('%I:%M %p') }}
-                        · Grace: {{ s.grace_minutes if s.grace_minutes is not none else 15 }} mins
-                    </small>
+                    <td>
+                        {% if row.record and row.record.check_out_time %}
+                            {{ row.record.check_out_time.strftime('%I:%M %p') }}
+                        {% else %}
+                            Not recorded
+                        {% endif %}
+                    </td>
 
-                    {% if s.teacher_id == session['user_id'] %}
-                        <a class="schedule-qr-link" href="{{ url_for('schedule_qr', schedule_id=s.id) }}">Show QR code →</a>
-                    {% endif %}
-                </div>
+                    <td>
+                        <span class="status-badge {{ row.status|lower|replace(' ', '-') }}">
+                            {{ row.status }}
+                        </span>
+                    </td>
+                </tr>
 
-                {% if s.teacher_id == session['user_id'] %}
-                    <form
-                        method="POST"
-                        action="{{ url_for('delete_schedule', schedule_id=s.id) }}"
-                        data-confirm="Delete this schedule?"
-                    >
-                        <button
-                            class="icon-button"
-                            title="Delete schedule"
-                            aria-label="Delete schedule"
-                        >
-                            ×
-                        </button>
-                    </form>
-                {% endif %}
-            </article>
-        {% else %}
-            <div class="empty-state">
-                <span>▦</span>
-                <b>No schedules registered</b>
-                <p>Add your first class using the form.</p>
-            </div>
-        {% endfor %}
-    </section>
+                {% else %}
 
-</div>
+                <tr>
+                    <td colspan="7" class="empty-cell">
+                        No records found.
+                    </td>
+                </tr>
+
+                {% endfor %}
+
+            </tbody>
+        </table>
+
+    </div>
+
+</section>
 
 {% endblock %}
 
 {% block scripts %}
 <script>
-function switchFloor(floorNum) {
-    [1, 2, 3].forEach(n => {
-        const map = document.getElementById('floor-' + n);
-        if (map) map.style.display = (n === floorNum) ? 'grid' : 'none';
-    });
+function filterAttendanceRows() {
+    const input = document.getElementById('attendanceFilterInput');
+    const table = document.getElementById('attendanceTable');
+    if (!input || !table) return;
 
-    document.querySelectorAll('.floor-btn').forEach((btn, idx) => {
-        btn.classList.toggle('active', (idx + 1) === floorNum);
-    });
-}
+    const query = input.value.toLowerCase().trim();
+    const rows = table.querySelectorAll('tbody tr');
 
-function selectRoom(roomLabel) {
-    const input = document.getElementById('selected_room_input');
-    if (input) input.value = roomLabel;
-}
-
-function changeScheduleType() {
-    const type = document.getElementById('schedule_type').value;
-    const weeklyFields = document.getElementById('weekly_schedule_fields');
-    const specificFields = document.getElementById('specific_schedule_fields');
-    const daySelect = document.getElementById('day_of_week');
-    const dateInput = document.getElementById('schedule_date');
-
-    if (type === 'specific') {
-        weeklyFields.style.display = 'none';
-        specificFields.style.display = 'block';
-        if (daySelect) daySelect.disabled = true;
-        if (dateInput) dateInput.disabled = false;
-    } else {
-        weeklyFields.style.display = 'block';
-        specificFields.style.display = 'none';
-        if (daySelect) daySelect.disabled = false;
-        if (dateInput) dateInput.disabled = true;
-    }
-}
-
-const dateInputEl = document.getElementById('schedule_date');
-const sundayErrEl = document.getElementById('sunday_date_error');
-if (dateInputEl) {
-    dateInputEl.addEventListener('change', () => {
-        if (!dateInputEl.value) return;
-        const chosen = new Date(dateInputEl.value + 'T00:00:00');
-        const isSunday = chosen.getDay() === 0;
-        if (sundayErrEl) sundayErrEl.style.display = isSunday ? 'block' : 'none';
-        if (isSunday) dateInputEl.value = '';
+    rows.forEach(tr => {
+        if (tr.querySelector('.empty-cell')) return;
+        tr.style.display = tr.textContent.toLowerCase().includes(query) ? '' : 'none';
     });
 }
 </script>
